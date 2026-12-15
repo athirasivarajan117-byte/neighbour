@@ -4,6 +4,7 @@ const state = {
   meta: { categories: [], locations: [], valid_transitions: {} },
   users: [],
   currentUser: null,
+  pendingBookServiceId: null,
   activeView: "browse",
   filters: {
     category: "all",
@@ -99,21 +100,21 @@ function bindStaticEvents() {
   });
 
   document.getElementById("profileSwitcher").addEventListener("change", async (e) => {
-    const id = Number(e.target.value);
+    const raw = e.target.value;
+    if (!raw) {
+      await logoutUser();
+      return;
+    }
+    const id = Number(raw);
     const chosen = state.users.find((u) => u.id === id);
     if (chosen) {
-      state.currentUser = chosen;
-      localStorage.setItem("localcraft_user_id", String(chosen.id));
-      renderRoleBanner();
-      updateNavForRole();
-      await loadBookingsCount();
-      await refreshActiveView();
-      showToast(`Switched profile to ${chosen.name} (${chosen.role})`, "success");
+      await setActiveUser(chosen, `Switched profile to ${chosen.name} (${chosen.role})`);
     }
   });
 
   document.getElementById("loginBtn").addEventListener("click", () => openLoginModal());
   document.getElementById("newProfileBtn").addEventListener("click", () => openCreateProfileModal());
+  document.getElementById("logoutBtn").addEventListener("click", () => logoutUser());
   document.getElementById("openCreateServiceBtn").addEventListener("click", () => openServiceFormModal());
 
   let searchTimer = null;
@@ -158,21 +159,43 @@ async function loadUsers(preferId = null) {
   state.users = data.users;
   state.providers = data.users.filter((u) => u.role === "provider");
 
-  const savedId = preferId || Number(localStorage.getItem("localcraft_user_id"));
-  state.currentUser =
-    state.users.find((u) => u.id === savedId) ||
-    state.users.find((u) => u.role === "customer") ||
-    state.users[0] ||
-    null;
+  const savedId = preferId !== null ? preferId : Number(localStorage.getItem("localcraft_user_id") || 0);
+  state.currentUser = savedId ? state.users.find((u) => u.id === savedId) || null : null;
 
   if (state.currentUser) {
     localStorage.setItem("localcraft_user_id", String(state.currentUser.id));
+  } else {
+    localStorage.removeItem("localcraft_user_id");
   }
 
   renderProfileSwitcher();
   renderRoleBanner();
   updateNavForRole();
   await loadBookingsCount();
+}
+
+async function setActiveUser(user, toastMessage = null) {
+  state.currentUser = user;
+  localStorage.setItem("localcraft_user_id", String(user.id));
+  renderProfileSwitcher();
+  renderRoleBanner();
+  updateNavForRole();
+  await loadBookingsCount();
+  await refreshActiveView();
+  if (toastMessage) showToast(toastMessage, "success");
+}
+
+async function logoutUser() {
+  state.currentUser = null;
+  state.bookings = [];
+  state.pendingBookServiceId = null;
+  localStorage.removeItem("localcraft_user_id");
+  renderProfileSwitcher();
+  renderRoleBanner();
+  updateNavForRole();
+  await loadBookingsCount();
+  await refreshActiveView();
+  showToast("Logged out. Browsing as guest.", "default");
 }
 
 function renderProfileSwitcher() {
@@ -189,16 +212,30 @@ function renderProfileSwitcher() {
       .join("");
 
   sel.innerHTML = `
+    <option value="" ${!state.currentUser ? "selected" : ""}>Guest (Not Logged In)</option>
     <optgroup label="Customers">${buildOpts(customers)}</optgroup>
     <optgroup label="Service Providers">${buildOpts(providers)}</optgroup>
   `;
+
+  document.getElementById("logoutBtn").classList.toggle("hidden", !state.currentUser);
+  document.getElementById("loginBtn").textContent = state.currentUser ? "Switch Account" : "Login";
 }
 
 function renderRoleBanner() {
   const el = document.getElementById("roleBanner");
   const u = state.currentUser;
   if (!u) {
-    el.innerHTML = `<span>No profile selected. Create a profile to begin.</span>`;
+    el.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span class="role-chip customer">Guest</span>
+        <strong>Not signed in</strong>
+        <span class="muted">Browse local services freely, or log in as a customer to submit a booking request.</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-primary" onclick="openLoginModal()">Login</button>
+        <button class="btn btn-sm btn-secondary" onclick="openCreateProfileModal('customer')">Register</button>
+      </div>
+    `;
     return;
   }
   const desc =
@@ -294,6 +331,12 @@ function renderServicesGrid() {
     return;
   }
 
+  const bookBtnLabel = !state.currentUser
+    ? "Login to Book"
+    : state.currentUser.role === "customer"
+    ? "Request Booking"
+    : "Login as Customer to Book";
+
   grid.innerHTML = state.services
     .map((s) => {
       const ratingLabel = s.review_count > 0 ? `${renderStars(s.avg_rating)} (${s.review_count})` : "No reviews yet";
@@ -320,7 +363,7 @@ function renderServicesGrid() {
           </div>
           <div class="card-actions">
             <button class="btn btn-secondary btn-sm" onclick="openServiceDetailModal(${s.id})">Details & Reviews</button>
-            <button class="btn btn-primary btn-sm" onclick="openBookingModal(${s.id})">Request Booking</button>
+            <button class="btn btn-primary btn-sm" onclick="openBookingModal(${s.id})">${bookBtnLabel}</button>
           </div>
         </article>
       `;
@@ -369,7 +412,9 @@ async function openServiceDetailModal(serviceId) {
       <div>${reviewsHtml}</div>
       <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:8px;">
         <button class="btn btn-secondary" onclick="closeModal()">Close</button>
-        <button class="btn btn-primary" onclick="openBookingModal(${s.id})">Book This Service</button>
+        <button class="btn btn-primary" onclick="openBookingModal(${s.id})">${
+          !state.currentUser ? "Login to Book This Service" : "Book This Service"
+        }</button>
       </div>
     `
   );
@@ -377,28 +422,40 @@ async function openServiceDetailModal(serviceId) {
 
 async function openBookingModal(serviceId) {
   const s = state.services.find((x) => x.id === serviceId) || (await api(`/api/services/${serviceId}`)).service;
-  if (!state.currentUser || state.currentUser.role !== "customer") {
+  if (!state.currentUser) {
+    state.pendingBookServiceId = serviceId;
+    openLoginModal({ reason: `Log in as a customer to request "${s.title}".` });
+    return;
+  }
+
+  if (state.currentUser.role !== "customer") {
+    state.pendingBookServiceId = serviceId;
     const firstCustomer = state.users.find((u) => u.role === "customer");
     openModal(
-      "Customer Profile Required",
+      "Customer Account Required",
       `
-        <p>You are currently viewing as a <strong>Service Provider</strong> (${escapeHtml(state.currentUser?.name || "")}). Switch to a Customer profile to submit a booking request.</p>
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
-          <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+        <p>You are currently signed in as a <strong>Service Provider</strong> (${escapeHtml(state.currentUser.name)}). Log in or switch to a Customer account to submit a booking request.</p>
+        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px;">
+          <button class="btn btn-secondary" onclick="state.pendingBookServiceId=null;closeModal()">Cancel</button>
+          <button class="btn btn-secondary" id="providerLoginCustomerBtn">Login as Customer</button>
           ${
             firstCustomer
               ? `<button class="btn btn-primary" id="quickSwitchCustomerBtn">Switch to ${escapeHtml(firstCustomer.name)}</button>`
-              : `<button class="btn btn-primary" onclick="openCreateProfileModal('customer')">Create Customer Profile</button>`
+              : `<button class="btn btn-primary" onclick="openCreateProfileModal('customer')">Register Customer</button>`
           }
         </div>
       `
     );
+    document.getElementById("providerLoginCustomerBtn").addEventListener("click", () => {
+      openLoginModal({ reason: `Sign in as a customer to book "${s.title}".` });
+    });
     const btn = document.getElementById("quickSwitchCustomerBtn");
     if (btn) {
       btn.addEventListener("click", async () => {
-        document.getElementById("profileSwitcher").value = String(firstCustomer.id);
-        document.getElementById("profileSwitcher").dispatchEvent(new Event("change"));
-        await openBookingModal(serviceId);
+        const targetId = state.pendingBookServiceId;
+        state.pendingBookServiceId = null;
+        await setActiveUser(firstCustomer, `Switched profile to ${firstCustomer.name} (customer)`);
+        await openBookingModal(targetId);
       });
     }
     return;
@@ -553,19 +610,37 @@ async function openProviderProfileModal(providerId) {
 
 // ---------- Bookings View ----------
 async function loadBookingsCount() {
-  if (!state.currentUser) return;
+  const badge = document.getElementById("pendingBadge");
+  if (!state.currentUser) {
+    badge.textContent = "0";
+    badge.classList.add("hidden");
+    return;
+  }
   const data = await api("/api/bookings");
   state.bookings = data.bookings;
   const actionCount = state.bookings.filter((b) =>
     state.currentUser.role === "provider" ? b.status === "pending" : b.status === "pending" || b.status === "accepted"
   ).length;
-  const badge = document.getElementById("pendingBadge");
   badge.textContent = String(actionCount);
   badge.classList.toggle("hidden", actionCount === 0);
 }
 
 async function loadBookingsView() {
-  if (!state.currentUser) return;
+  if (!state.currentUser) {
+    document.getElementById("bookingsHeading").textContent = "My Bookings";
+    document.getElementById("bookingsSubheading").textContent = "Sign in to view your bookings or manage service requests.";
+    document.getElementById("bookingStatusPills").innerHTML = "";
+    document.getElementById("bookingsList").innerHTML = `
+      <div class="empty-state">
+        <p style="margin-top:0;">You are currently browsing as a guest.</p>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="openLoginModal()">Login</button>
+          <button class="btn btn-secondary" onclick="openCreateProfileModal('customer')">Register Account</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
   const isProvider = state.currentUser.role === "provider";
   document.getElementById("bookingsHeading").textContent = isProvider ? "Provider Booking Requests" : "My Booking Requests";
   document.getElementById("bookingsSubheading").textContent = isProvider
@@ -944,7 +1019,13 @@ function renderProfileView() {
   const u = state.currentUser;
   const container = document.getElementById("profileFormContainer");
   if (!u) {
-    container.innerHTML = `<p>No active profile.</p>`;
+    container.innerHTML = `
+      <p class="muted" style="margin-bottom:14px;">Sign in or create an account to view and edit your profile.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="openLoginModal()">Login</button>
+        <button class="btn btn-secondary" onclick="openCreateProfileModal('customer')">Register</button>
+      </div>
+    `;
     return;
   }
   const isProvider = u.role === "provider";
@@ -1117,17 +1198,34 @@ function openCreateProfileModal(defaultRole = "customer") {
       await loadUsers(res.user.id);
       await refreshActiveView();
       showToast(`Welcome, ${res.user.name}! Switched to your new profile.`, "success");
+      await continuePendingBooking();
     } catch (err) {
       showToast(err.message, "error");
     }
   });
 }
 
-function openLoginModal() {
+async function continuePendingBooking() {
+  if (!state.pendingBookServiceId) return;
+  const serviceId = state.pendingBookServiceId;
+  state.pendingBookServiceId = null;
+  if (state.currentUser && state.currentUser.role === "customer") {
+    await openBookingModal(serviceId);
+  } else {
+    showToast("Signed in as provider. Switch to a customer account to book a service.", "default");
+  }
+}
+
+function openLoginModal(options = {}) {
+  const reasonHtml = options.reason
+    ? `<div class="note-box" style="margin-bottom:12px;border-left:3px solid var(--primary);">${escapeHtml(options.reason)}</div>`
+    : "";
+
   openModal(
     "Login to LocalCraft",
     `
       <form id="loginForm">
+        ${reasonHtml}
         <div class="note-box" style="margin-bottom:14px;">
           <strong>Demo accounts (password: <code>demo123</code>)</strong><br/>
           <span class="muted">Customer: <code>maya.lin@example.com</code> · Provider: <code>elena.vance@example.com</code></span>
@@ -1147,7 +1245,7 @@ function openLoginModal() {
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn btn-ghost btn-sm" id="switchToRegisterBtn">Need an account? Register</button>
           <div style="display:flex;gap:8px;">
-            <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+            <button type="button" class="btn btn-secondary" onclick="state.pendingBookServiceId=null;closeModal()">Cancel</button>
             <button type="submit" class="btn btn-primary">Login</button>
           </div>
         </div>
@@ -1181,6 +1279,7 @@ function openLoginModal() {
       await loadUsers(res.user.id);
       await refreshActiveView();
       showToast(`Signed in as ${res.user.name} (${res.user.role}).`, "success");
+      await continuePendingBooking();
     } catch (err) {
       showToast(err.message, "error");
     }
