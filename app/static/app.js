@@ -1,4 +1,4 @@
-/* LocalCraft SPA Frontend */
+/* NeighbourCraft SPA Frontend */
 
 const state = {
   meta: { categories: [], locations: [], valid_transitions: {} },
@@ -198,13 +198,13 @@ async function loadUsers(preferId = null) {
   state.users = data.users;
   state.providers = data.users.filter((u) => u.role === "provider" || u.role === "both");
 
-  const savedId = preferId !== null ? preferId : Number(localStorage.getItem("localcraft_user_id") || 0);
+  const savedId = preferId !== null ? preferId : Number(localStorage.getItem("neighbourcraft_user_id") || 0);
   const prevId = state.currentUser?.id || null;
   state.currentUser = savedId ? state.users.find((u) => u.id === savedId) || null : null;
 
   if (state.currentUser) {
-    localStorage.setItem("localcraft_user_id", String(state.currentUser.id));
-    const savedMode = localStorage.getItem("localcraft_mode");
+    localStorage.setItem("neighbourcraft_user_id", String(state.currentUser.id));
+    const savedMode = localStorage.getItem("neighbourcraft_mode");
     if (prevId !== state.currentUser.id) {
       state.activeMode = canProvide(state.currentUser)
         ? savedMode && (savedMode === "customer" || savedMode === "provider") && preferId === null
@@ -216,11 +216,11 @@ async function loadUsers(preferId = null) {
     } else if (!canProvide(state.currentUser)) {
       state.activeMode = "customer";
     }
-    localStorage.setItem("localcraft_mode", state.activeMode);
+    localStorage.setItem("neighbourcraft_mode", state.activeMode);
   } else {
     state.activeMode = "customer";
-    localStorage.removeItem("localcraft_user_id");
-    localStorage.removeItem("localcraft_mode");
+    localStorage.removeItem("neighbourcraft_user_id");
+    localStorage.removeItem("neighbourcraft_mode");
   }
 
   renderProfileSwitcher();
@@ -232,8 +232,8 @@ async function loadUsers(preferId = null) {
 async function setActiveUser(user, toastMessage = null) {
   state.currentUser = user;
   state.activeMode = user.role === "provider" ? "provider" : "customer";
-  localStorage.setItem("localcraft_user_id", String(user.id));
-  localStorage.setItem("localcraft_mode", state.activeMode);
+  localStorage.setItem("neighbourcraft_user_id", String(user.id));
+  localStorage.setItem("neighbourcraft_mode", state.activeMode);
   renderProfileSwitcher();
   renderRoleBanner();
   updateNavForRole();
@@ -252,7 +252,7 @@ async function switchMode(mode) {
     return;
   }
   state.activeMode = mode;
-  localStorage.setItem("localcraft_mode", mode);
+  localStorage.setItem("neighbourcraft_mode", mode);
   state.bookingStatusFilter = "all";
   renderRoleBanner();
   updateNavForRole();
@@ -266,8 +266,8 @@ async function logoutUser() {
   state.activeMode = "customer";
   state.bookings = [];
   state.pendingBookServiceId = null;
-  localStorage.removeItem("localcraft_user_id");
-  localStorage.removeItem("localcraft_mode");
+  localStorage.removeItem("neighbourcraft_user_id");
+  localStorage.removeItem("neighbourcraft_mode");
   renderProfileSwitcher();
   renderRoleBanner();
   updateNavForRole();
@@ -1424,7 +1424,7 @@ function openLoginModal(options = {}) {
     : "";
 
   openModal(
-    "Login to LocalCraft",
+    "Login to NeighbourCraft",
     `
       <form id="loginForm">
         ${reasonHtml}

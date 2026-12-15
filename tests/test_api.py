@@ -1,4 +1,4 @@
-"""End-to-end API and SQLite persistence tests for LocalCraft."""
+"""End-to-end API and SQLite persistence tests for NeighbourCraft."""
 
 from __future__ import annotations
 

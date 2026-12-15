@@ -1,4 +1,4 @@
-# LocalCraft — Local Service Booking Platform
+# NeighbourCraft — Local Service Booking Platform
 
 **Selected Problem Statement:** `02. Local Service Booking Platform` (Beginner–Intermediate)  
 **Repository URL:** https://github.com/athirasivarajan117-byte/neighbour
@@ -7,14 +7,14 @@
 
 ## 1. Solution Description & Key Features
 
-People often struggle to discover trustworthy local tradespeople and coordinate appointment statuses reliably. **LocalCraft** is a connected, full-stack web application that bridges **Customers** and **Local Service Providers** (tutors, electricians, plumbers, auto mechanics, carpenters, and appliance repair specialists) with persistent end-to-end booking management.
+People often struggle to discover trustworthy local tradespeople and coordinate appointment statuses reliably. **NeighbourCraft** is a connected, full-stack web application that bridges **Customers** and **Local Service Providers** (tutors, electricians, plumbers, auto mechanics, carpenters, and appliance repair specialists) with persistent end-to-end booking management.
 
 ### Key Features
-- **Customer & Service Provider Profiles**: Pre-seeded synthetic profiles for instant demonstration, plus the ability to register new Customer or Provider accounts and update profile details.
+- **Customer, Provider & Dual-Role Profiles**: Pre-seeded synthetic profiles and registration as Customer, Service Provider, or Both, with seamless **Customer Mode ↔ Provider Mode** switching so providers can also book other providers.
 - **Create & Browse Service Listings**: Providers can publish, edit, pause/activate, and delete service listings; customers can browse rich listing cards and inspect provider bios, experience, phone contacts, and reviews.
-- **Search & Multi-Filter Discovery**: Filter services by category, neighborhood/location, or keyword (`title`, `description`, `provider`, `specialty`), and sort by rating, price, or newest.
-- **Booking Request Workflow**: Customers submit booking requests with preferred date (`YYYY-MM-DD`), time (`HH:MM`), service address, and notes.
-- **Persistent Booking Status Management**: All booking statuses (`pending`, `accepted`, `rejected`, `in_progress`, `completed`, `cancelled`) are validated via server-side state-transition rules and stored persistently in SQLite across page reloads and server restarts.
+- **Find a Provider & Multi-Filter Discovery**: Filter both services and the **Providers** directory by category, neighborhood/location, or keyword, and sort by rating, price, or newest.
+- **Login-to-Book & Booking Requests**: Guests see **Login to Book** and are guided smoothly into the booking request form after signing in with email/password (`PBKDF2` hashed passwords).
+- **Provider Customer Slotting & Persistent Status Tracking**: Providers can **Accept & Slot** or reschedule confirmed date/time slots for customers who booked them, and all booking statuses (`pending`, `accepted`, `rejected`, `in_progress`, `completed`, `cancelled`) are validated and persisted in SQLite across page reloads and server restarts.
 - **Ratings & Verified Reviews**: Customers can rate (`1–5` stars) and review `completed` bookings; ratings dynamically update service and provider averages.
 
 ---
