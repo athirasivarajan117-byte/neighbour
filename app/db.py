@@ -217,11 +217,11 @@ def init_db(db_path: Path | None = None, seed: bool = True) -> None:
         conn.execute(
             "UPDATE bookings SET address = '89 Lulu Junction Rd, Edappally' WHERE address = '89 Pine Rd, Northside'"
         )
-        # Migrate any old placeholder prices/phones to Indian INR & +91 mobile numbers
+        # Migrate any old placeholder prices/phones to Indian INR & 10-digit +91 mobile numbers
         conn.execute(
             """
             UPDATE users
-            SET phone = REPLACE(phone, '555-', '+91 98470 ')
+            SET phone = REPLACE(phone, '555-', '+91 98470 1')
             WHERE phone LIKE '555-%'
             """
         )
@@ -230,6 +230,13 @@ def init_db(db_path: Path | None = None, seed: bool = True) -> None:
             UPDATE users
             SET phone = REPLACE(phone, '98470-', '+91 98470 ')
             WHERE phone LIKE '98470-%'
+            """
+        )
+        conn.execute(
+            """
+            UPDATE users
+            SET phone = REPLACE(phone, '+91 98470 0', '+91 98470 10')
+            WHERE LENGTH(phone) = 14 AND phone LIKE '+91 98470 0%'
             """
         )
         inr_price_map = {
