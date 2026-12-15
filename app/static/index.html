@@ -74,10 +74,22 @@
 
     <!-- VIEW: PROVIDERS DIRECTORY -->
     <section id="view-providers" class="view">
-      <div class="section-header">
-        <div>
-          <h2>Local Service Providers</h2>
-          <p class="muted">Inspect provider specialties, experience, verified ratings, and service listings.</p>
+      <div class="hero-card" style="padding:18px 20px;margin-bottom:18px;">
+        <div class="section-header" style="margin-bottom:12px;">
+          <div>
+            <h2>Find a Provider for Your Needed Service</h2>
+            <p class="muted">Search by trade, specialty, or neighborhood and book directly.</p>
+          </div>
+        </div>
+        <div class="search-bar" style="margin-bottom:0;">
+          <input type="text" id="providerSearchInput" class="input" placeholder="Search provider name, specialty, or service..." />
+          <select id="providerCategoryFilter" class="select">
+            <option value="all">All Service Categories</option>
+          </select>
+          <select id="providerLocationFilter" class="select">
+            <option value="all">All Locations</option>
+          </select>
+          <button class="btn btn-ghost" id="clearProviderFiltersBtn" type="button">Reset</button>
         </div>
       </div>
       <div id="providersGrid" class="cards-grid"></div>
@@ -90,7 +102,9 @@
           <h2 id="bookingsHeading">My Bookings</h2>
           <p class="muted" id="bookingsSubheading"></p>
         </div>
+        <div id="bookingsModeSwitch"></div>
       </div>
+      <div id="providerSlotSummary"></div>
       <div class="status-pills" id="bookingStatusPills"></div>
       <div id="bookingsList" class="stack-list"></div>
     </section>
