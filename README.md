@@ -34,9 +34,9 @@ People often struggle to discover trustworthy local tradespeople and coordinate 
 
 SQLite database file location: `data/local_services.db` (overrideable via `LOCAL_SERVICES_DB` environment variable). Foreign keys are enforced via `PRAGMA foreign_keys = ON;`.
 
-- **`users`**: `id`, `name`, `email` (UNIQUE), `role` (`customer` | `provider`), `phone`, `location`, `bio`, `specialty`, `experience_years`, `created_at`
-- **`services`**: `id`, `provider_id` (FK → `users.id`), `title`, `category`, `description`, `price`, `price_unit`, `location`, `availability`, `is_active`, `created_at`
-- **`bookings`**: `id`, `service_id` (FK → `services.id`), `customer_id` (FK → `users.id`), `provider_id` (FK → `users.id`), `scheduled_date`, `scheduled_time`, `address`, `notes`, `status`, `provider_note`, `created_at`, `updated_at`
+- **`users`**: `id`, `name`, `email` (UNIQUE), `role` (`customer` | `provider` | `both`), `phone`, `location`, `bio`, `specialty`, `experience_years`, `password_hash`, `created_at`
+- **`services`**: `id`, `provider_id` (FK → `users.id`), `title`, `category`, `description`, `price` (₹), `price_unit`, `location`, `availability`, `is_active`, `created_at`
+- **`bookings`**: `id`, `service_id` (FK → `services.id`), `customer_id` (FK → `users.id`), `provider_id` (FK → `users.id`), `scheduled_date`, `scheduled_time`, `address`, `notes`, `status`, `provider_note`, `tracking_stage`, `provider_current_location`, `eta_minutes`, `tracking_updated_at`, `created_at`, `updated_at`
 - **`reviews`**: `id`, `booking_id` (UNIQUE FK → `bookings.id`), `service_id` (FK → `services.id`), `provider_id` (FK → `users.id`), `customer_id` (FK → `users.id`), `rating` (`1–5`), `comment`, `created_at`
 
 ---
@@ -47,12 +47,14 @@ SQLite database file location: `data/local_services.db` (overrideable via `LOCAL
 | --- | --- | --- |
 | `GET` | `/api/health` | Health check |
 | `GET` | `/api/meta` | Supported categories, locations, and valid booking status transitions |
-| `GET` / `POST` | `/api/users` | List profiles or create a new customer/provider profile |
-| `GET` / `PATCH` | `/api/users/{user_id}` | View profile details/stats or update own profile (`X-User-Id`) |
+| `POST` | `/api/login` | Authenticate user with email & password |
+| `GET` / `POST` | `/api/users` | List or filter providers (`?role=provider&category=...`), or register a new profile |
+| `GET` / `PATCH` | `/api/users/{user_id}` | View profile details/stats or update own profile / enable dual-role (`X-User-Id`) |
 | `GET` / `POST` | `/api/services` | Browse/search/filter services or publish a new provider listing |
 | `GET` / `PATCH` / `DELETE` | `/api/services/{service_id}` | View service + reviews, or update/pause/delete own listing |
-| `GET` / `POST` | `/api/bookings` | List role-scoped bookings or submit a new customer booking request |
-| `PATCH` | `/api/bookings/{booking_id}/status` | Transition booking status (`accept`, `reject`, `in_progress`, `completed`, `cancelled`) |
+| `GET` / `POST` | `/api/bookings` | List role-scoped bookings (`?as_role=customer\|provider`) or submit a booking request |
+| `PATCH` | `/api/bookings/{booking_id}/status` | Accept & slot customer, change slot, reject, start, complete, or cancel |
+| `PATCH` | `/api/bookings/{booking_id}/tracking` | Update provider arrival stage (`scheduled`, `on_the_way`, `nearby`, `arrived`), checkpoint, and ETA |
 | `GET` / `POST` | `/api/reviews` | List reviews or submit a rating & review for a completed booking |
 
 ---
@@ -79,22 +81,28 @@ Open **http://127.0.0.1:8000** in your browser. On first launch, `data/local_ser
 python -m unittest discover -s tests -v
 ```
 
+### Deploy for a Public Website Link (Render — Free Tier)
+A `render.yaml` blueprint is included in the repository:
+1. Go to https://render.com and sign in with GitHub.
+2. Click **New + → Blueprint** (or **Web Service**) and connect `athirasivarajan117-byte/neighbour`.
+3. Render automatically builds (`pip install -r requirements.txt`) and runs `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, giving you a public link such as `https://neighbourcraft.onrender.com`.
+
 ---
 
 ## 6. Demo Walkthrough (End-to-End Flow)
 
-1. **Browse & Filter**: Open `http://127.0.0.1:8000` as sample customer *Maya Lin*. Filter by category (e.g., *Electrical* or *Tutoring*) or neighborhood (e.g., *Downtown*).
-2. **Submit Booking Request**: Click **Request Booking** on a listing, enter date/time/address/notes, and submit. The booking appears in **My Bookings** as `pending`.
-3. **Provider Management**: Use the top-right **Profile Switcher** to switch to the corresponding provider (e.g., *Elena Vance*). Open **My Bookings**, click **Accept** (optionally adding a note), then **Start Job** → **Mark Completed**.
-4. **Verify Persistence**: Refresh the browser or restart `uvicorn`; the updated status and provider note remain intact in SQLite.
-5. **Rate & Review**: Switch back to *Maya Lin* and click **Leave Review** on the completed booking to update the service's average rating.
+1. **Browse & Filter Across Kerala**: Open `http://127.0.0.1:8000` (Guest mode). Filter by category (e.g., *Electrical* or *Tutoring*) or Kerala location (*Kochi*, *Kakkanad*, *Edappally*, *Thiruvananthapuram*, *Kozhikode*, *Thrissur*), or open **Providers → Find a Provider**.
+2. **Login to Book**: Click **Login to Book** on a service card, click **Use Demo Customer** (`maya.lin@example.com` / `demo123`), and submit. The **Request Booking** form opens automatically.
+3. **Dual-Role Mode & Customer Slotting**: Log in as a provider (e.g., *Elena Vance*, `elena.vance@example.com` / `demo123`). Use the **Customer Mode / Provider Mode** toggle to book other providers or switch to **Provider Mode → Customer Slots** to **Accept & Slot** customers, update **Arrival Location / ETA**, and mark jobs `completed`.
+4. **Verify Persistence**: Refresh the browser or restart `uvicorn`; bookings, slotted times, arrival checkpoints, and reviews remain intact in SQLite.
+5. **Rate & Review**: Switch back to *Maya Lin* and click **Leave Review** on a `completed` booking to update the service's average rating.
 
 ---
 
 ## 7. External Services, Data & AI Disclosure
 
 - **External APIs / Paid Services**: None. All data and workflows run locally without external API keys, secrets, or real payment processing.
-- **Data Privacy**: All seeded profiles, phone numbers (`555-xxxx`), emails (`@example.com`), and addresses are 100% synthetic sample data.
+- **Data Privacy**: All seeded profiles, synthetic `+91 98470 xxxxx` phone numbers, `@example.com` emails, and Kerala sample addresses are 100% synthetic sample data.
 - **AI Tool Disclosure**: Built with assistance from Antigravity (AI coding assistant) for initial scaffolding, API/database structure, frontend UI, and test suite generation. All team members should review `app/db.py`, `app/main.py`, `app/static/app.js`, and `tests/test_api.py` before presentation.
 
 ---
