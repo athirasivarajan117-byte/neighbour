@@ -57,6 +57,7 @@ def get_actor(request: Request, conn: sqlite3.Connection, body: dict[str, Any] |
 
 def _enrich_user(conn: sqlite3.Connection, user: sqlite3.Row) -> dict[str, Any]:
     d = dict(user)
+    d.pop("password_hash", None)
     if d["role"] == "provider":
         stats = conn.execute(
             """
@@ -161,6 +162,7 @@ async def create_user(request: Request) -> JSONResponse:
     location = str(data.get("location", "")).strip()
     bio = str(data.get("bio", "")).strip()
     specialty = str(data.get("specialty", "")).strip()
+    password = str(data.get("password", "") or db.DEFAULT_DEMO_PASSWORD)
 
     try:
         experience_years = int(data.get("experience_years", 0) or 0)
@@ -173,25 +175,42 @@ async def create_user(request: Request) -> JSONResponse:
         raise HTTPException(status_code=400, detail="A valid email is required.")
     if role not in ("customer", "provider"):
         raise HTTPException(status_code=400, detail="Role must be 'customer' or 'provider'.")
+    if len(password) < 4:
+        raise HTTPException(status_code=400, detail="Password must be at least 4 characters.")
     if experience_years < 0:
         raise HTTPException(status_code=400, detail="Experience years cannot be negative.")
     if role == "provider" and not specialty:
         specialty = "Local Service Specialist"
 
     now = db.utc_now()
+    pw_hash = db.hash_password(password)
     with db.get_conn() as conn:
         try:
             cur = conn.execute(
                 """
-                INSERT INTO users (name, email, role, phone, location, bio, specialty, experience_years, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO users (name, email, role, phone, location, bio, specialty, experience_years, password_hash, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (name, email, role, phone, location, bio, specialty, experience_years, now),
+                (name, email, role, phone, location, bio, specialty, experience_years, pw_hash, now),
             )
         except sqlite3.IntegrityError:
             raise HTTPException(status_code=409, detail="A profile with this email already exists.")
         user = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
         return JSONResponse({"user": _enrich_user(conn, user)}, status_code=201)
+
+
+async def login_user(request: Request) -> JSONResponse:
+    data = await read_json(request)
+    email = str(data.get("email", "")).strip().lower()
+    password = str(data.get("password", ""))
+    if not email or not password:
+        raise HTTPException(status_code=400, detail="Email and password are required.")
+
+    with db.get_conn() as conn:
+        user = conn.execute("SELECT * FROM users WHERE LOWER(email) = ?", (email,)).fetchone()
+        if user is None or not db.verify_password(password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="Invalid email or password.")
+        return JSONResponse({"user": _enrich_user(conn, user)})
 
 
 async def update_user(request: Request) -> JSONResponse:
@@ -748,6 +767,7 @@ routes = [
     Route("/api/meta", api_meta, methods=["GET"]),
     Route("/api/users", list_users, methods=["GET"]),
     Route("/api/users", create_user, methods=["POST"]),
+    Route("/api/login", login_user, methods=["POST"]),
     Route("/api/users/{user_id:int}", get_user, methods=["GET"]),
     Route("/api/users/{user_id:int}", update_user, methods=["PATCH"]),
     Route("/api/services", list_services, methods=["GET"]),

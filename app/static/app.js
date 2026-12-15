@@ -112,7 +112,8 @@ function bindStaticEvents() {
     }
   });
 
-  document.getElementById("newProfileBtn").addEventListener("click", openCreateProfileModal);
+  document.getElementById("loginBtn").addEventListener("click", () => openLoginModal());
+  document.getElementById("newProfileBtn").addEventListener("click", () => openCreateProfileModal());
   document.getElementById("openCreateServiceBtn").addEventListener("click", () => openServiceFormModal());
 
   let searchTimer = null;
@@ -1059,6 +1060,10 @@ function openCreateProfileModal(defaultRole = "customer") {
           <label for="newPhone">Phone</label>
           <input id="newPhone" class="input" type="text" placeholder="555-0199" />
         </div>
+        <div class="form-group">
+          <label for="newPassword">Password</label>
+          <input id="newPassword" class="input" type="password" minlength="4" required placeholder="At least 4 characters" value="demo123" />
+        </div>
         <div id="providerFields" class="${defaultRole === "provider" ? "" : "hidden"}">
           <div class="form-grid">
             <div class="form-group">
@@ -1095,6 +1100,7 @@ function openCreateProfileModal(defaultRole = "customer") {
       name: document.getElementById("newName").value,
       email: document.getElementById("newEmail").value,
       phone: document.getElementById("newPhone").value,
+      password: document.getElementById("newPassword").value,
       location: document.getElementById("newLocation").value,
       bio: document.getElementById("newBio").value,
     };
@@ -1117,6 +1123,70 @@ function openCreateProfileModal(defaultRole = "customer") {
   });
 }
 
+function openLoginModal() {
+  openModal(
+    "Login to LocalCraft",
+    `
+      <form id="loginForm">
+        <div class="note-box" style="margin-bottom:14px;">
+          <strong>Demo accounts (password: <code>demo123</code>)</strong><br/>
+          <span class="muted">Customer: <code>maya.lin@example.com</code> · Provider: <code>elena.vance@example.com</code></span>
+          <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" id="fillDemoCustomer">Use Demo Customer</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="fillDemoProvider">Use Demo Provider</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="loginEmail">Email</label>
+          <input id="loginEmail" class="input" type="email" required placeholder="you@example.com" />
+        </div>
+        <div class="form-group">
+          <label for="loginPassword">Password</label>
+          <input id="loginPassword" class="input" type="password" required placeholder="Enter your password" />
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ghost btn-sm" id="switchToRegisterBtn">Need an account? Register</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+            <button type="submit" class="btn btn-primary">Login</button>
+          </div>
+        </div>
+      </form>
+    `
+  );
+
+  document.getElementById("fillDemoCustomer").addEventListener("click", () => {
+    document.getElementById("loginEmail").value = "maya.lin@example.com";
+    document.getElementById("loginPassword").value = "demo123";
+  });
+  document.getElementById("fillDemoProvider").addEventListener("click", () => {
+    document.getElementById("loginEmail").value = "elena.vance@example.com";
+    document.getElementById("loginPassword").value = "demo123";
+  });
+  document.getElementById("switchToRegisterBtn").addEventListener("click", () => {
+    openCreateProfileModal("customer");
+  });
+
+  document.getElementById("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api("/api/login", {
+        method: "POST",
+        body: JSON.stringify({
+          email: document.getElementById("loginEmail").value,
+          password: document.getElementById("loginPassword").value,
+        }),
+      });
+      closeModal();
+      await loadUsers(res.user.id);
+      await refreshActiveView();
+      showToast(`Signed in as ${res.user.name} (${res.user.role}).`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+}
+
 window.switchView = switchView;
 window.openServiceDetailModal = openServiceDetailModal;
 window.openBookingModal = openBookingModal;
@@ -1128,9 +1198,20 @@ window.openServiceFormModal = openServiceFormModal;
 window.toggleServiceActive = toggleServiceActive;
 window.deleteServiceListing = deleteServiceListing;
 window.openCreateProfileModal = openCreateProfileModal;
+window.openLoginModal = openLoginModal;
 window.closeModal = closeModal;
 
 init().catch((err) => {
   console.error(err);
+  const banner = document.getElementById("roleBanner");
+  if (banner) {
+    banner.innerHTML = `
+      <div style="color:#b91c1c;">
+        <strong>Backend not connected:</strong> Start the server with
+        <code>python -m uvicorn app.main:app --host 127.0.0.1 --port 8000</code>
+        and open <code>http://127.0.0.1:8000</code> (do not open <code>index.html</code> directly as a file).
+      </div>
+    `;
+  }
   showToast(`Failed to initialize app: ${err.message}`, "error");
 });

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
+import secrets
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -10,6 +13,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "local_services.db"
+DEFAULT_DEMO_PASSWORD = "demo123"
 
 CATEGORIES = [
     "Tutoring",
@@ -45,6 +49,20 @@ VALID_TRANSITIONS: dict[str, dict[str, set[str]]] = {
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def hash_password(password: str, salt: str | None = None) -> str:
+    salt_hex = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt_hex.encode("utf-8"), 100_000).hex()
+    return f"{salt_hex}${digest}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    if not stored_hash or "$" not in stored_hash:
+        return False
+    salt_hex, expected_digest = stored_hash.split("$", 1)
+    actual = hash_password(password, salt_hex).split("$", 1)[1]
+    return hmac.compare_digest(actual, expected_digest)
 
 
 def get_db_path() -> Path:
@@ -86,6 +104,7 @@ def init_db(db_path: Path | None = None, seed: bool = True) -> None:
                 bio TEXT NOT NULL DEFAULT '',
                 specialty TEXT NOT NULL DEFAULT '',
                 experience_years INTEGER NOT NULL DEFAULT 0,
+                password_hash TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
             );
 
@@ -132,10 +151,19 @@ def init_db(db_path: Path | None = None, seed: bool = True) -> None:
             """
         )
 
+        # Ensure older DB files gain password_hash column cleanly
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "password_hash" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''")
+
         if seed:
             count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
             if count == 0:
                 _seed_sample_data(conn)
+
+        # Backfill any seeded/legacy users missing a password hash with the demo password
+        demo_hash = hash_password(DEFAULT_DEMO_PASSWORD)
+        conn.execute("UPDATE users SET password_hash = ? WHERE password_hash = ''", (demo_hash,))
 
 
 def _seed_sample_data(conn: sqlite3.Connection) -> None:

@@ -94,6 +94,43 @@ class LocalServiceBookingTests(unittest.TestCase):
         )
         self.assertEqual(forbidden.status_code, 403)
 
+    def test_login_and_password_security(self) -> None:
+        # Seeded user can log in with default demo password
+        demo_login = self.client.post(
+            "/api/login",
+            json={"email": "maya.lin@example.com", "password": db.DEFAULT_DEMO_PASSWORD},
+        )
+        self.assertEqual(demo_login.status_code, 200)
+        self.assertEqual(demo_login.json()["user"]["email"], "maya.lin@example.com")
+        self.assertNotIn("password_hash", demo_login.json()["user"])
+
+        # Custom password registration + login
+        reg = self.client.post(
+            "/api/users",
+            json={
+                "name": "Sam Reed",
+                "email": "sam.reed@example.com",
+                "role": "customer",
+                "password": "mysecret99",
+                "location": "Downtown",
+            },
+        )
+        self.assertEqual(reg.status_code, 201)
+        self.assertNotIn("password_hash", reg.json()["user"])
+
+        good_login = self.client.post(
+            "/api/login",
+            json={"email": "sam.reed@example.com", "password": "mysecret99"},
+        )
+        self.assertEqual(good_login.status_code, 200)
+        self.assertEqual(good_login.json()["user"]["name"], "Sam Reed")
+
+        bad_login = self.client.post(
+            "/api/login",
+            json={"email": "sam.reed@example.com", "password": "wrongpassword"},
+        )
+        self.assertEqual(bad_login.status_code, 401)
+
     def test_full_booking_lifecycle_persistence_and_review(self) -> None:
         # 1. Create a provider and a customer
         prov_id = self.client.post(
