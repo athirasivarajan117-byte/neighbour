@@ -545,7 +545,7 @@ async function openBookingModal(serviceId) {
         </div>
         <div class="form-group">
           <label for="bookAddress">Service Address</label>
-          <input id="bookAddress" class="input" type="text" placeholder="Street address & neighborhood" value="${escapeHtml(state.currentUser.location ? `123 Main St, ${state.currentUser.location}` : "")}" required />
+          <input id="bookAddress" class="input" type="text" placeholder="House/Street & Locality, Kerala" value="${escapeHtml(state.currentUser.location ? `Near Main Road, ${state.currentUser.location}, Kerala` : "")}" required />
         </div>
         <div class="form-group">
           <label for="bookNotes">Job Details / Notes for Provider</label>

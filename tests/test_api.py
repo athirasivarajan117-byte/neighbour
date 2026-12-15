@@ -38,9 +38,9 @@ class LocalServiceBookingTests(unittest.TestCase):
         self.assertTrue(all(s["category"] == "Plumbing" for s in plumbing))
 
         # Filter by location
-        downtown = self.client.get("/api/services?location=Downtown").json()["services"]
-        self.assertGreaterEqual(len(downtown), 2)
-        self.assertTrue(all("Downtown" in s["location"] for s in downtown))
+        kochi = self.client.get("/api/services?location=Kochi").json()["services"]
+        self.assertGreaterEqual(len(kochi), 2)
+        self.assertTrue(all("Kochi" in s["location"] for s in kochi))
 
         # Keyword search
         calc = self.client.get("/api/services?q=Calculus").json()["services"]
@@ -55,7 +55,7 @@ class LocalServiceBookingTests(unittest.TestCase):
                 "email": "nina.brooks@example.com",
                 "role": "customer",
                 "phone": "555-0301",
-                "location": "Harborview",
+                "location": "Kozhikode",
                 "bio": "Looking for tutoring.",
             },
         )
@@ -69,7 +69,7 @@ class LocalServiceBookingTests(unittest.TestCase):
                 "email": "owen.reyes@example.com",
                 "role": "provider",
                 "phone": "555-0302",
-                "location": "Harborview",
+                "location": "Kozhikode",
                 "specialty": "Solar & Electrical Tech",
                 "experience_years": 5,
             },
@@ -112,7 +112,7 @@ class LocalServiceBookingTests(unittest.TestCase):
                 "email": "sam.reed@example.com",
                 "role": "customer",
                 "password": "mysecret99",
-                "location": "Downtown",
+                "location": "Kochi",
             },
         )
         self.assertEqual(reg.status_code, 201)
@@ -139,7 +139,7 @@ class LocalServiceBookingTests(unittest.TestCase):
                 "name": "Ravi Electric",
                 "email": "ravi.elec@example.com",
                 "role": "provider",
-                "location": "Downtown",
+                "location": "Kochi",
                 "specialty": "Electrician",
             },
         ).json()["user"]["id"]
@@ -150,7 +150,7 @@ class LocalServiceBookingTests(unittest.TestCase):
                 "name": "Lina Tutor",
                 "email": "lina.tutor@example.com",
                 "role": "both",
-                "location": "Midtown",
+                "location": "Kakkanad",
                 "specialty": "Physics Tutor",
             },
         ).json()["user"]["id"]
@@ -163,7 +163,7 @@ class LocalServiceBookingTests(unittest.TestCase):
                 "category": "Tutoring",
                 "description": "1-on-1 physics coaching.",
                 "price": 60,
-                "location": "Midtown",
+                "location": "Kakkanad",
             },
         )
         self.assertEqual(svc_lina.status_code, 201)
@@ -222,7 +222,7 @@ class LocalServiceBookingTests(unittest.TestCase):
 
         # Provider-filter endpoint finds Lina by category & location
         found_provs = self.client.get(
-            "/api/users?role=provider&category=Tutoring&location=Midtown"
+            "/api/users?role=provider&category=Tutoring&location=Kakkanad"
         ).json()["users"]
         self.assertTrue(any(u["id"] == p2 for u in found_provs))
 
@@ -234,7 +234,7 @@ class LocalServiceBookingTests(unittest.TestCase):
                 "name": "Tessa Park",
                 "email": "tessa.park@example.com",
                 "role": "provider",
-                "location": "Midtown",
+                "location": "Kakkanad",
                 "specialty": "Spanish Tutor",
                 "experience_years": 4,
             },
@@ -246,7 +246,7 @@ class LocalServiceBookingTests(unittest.TestCase):
                 "name": "Leo Grant",
                 "email": "leo.grant@example.com",
                 "role": "customer",
-                "location": "Midtown",
+                "location": "Kakkanad",
             },
         ).json()["user"]["id"]
 
@@ -260,7 +260,7 @@ class LocalServiceBookingTests(unittest.TestCase):
                 "description": "60-minute interactive speaking session.",
                 "price": 50,
                 "price_unit": "session",
-                "location": "Midtown",
+                "location": "Kakkanad",
                 "availability": "Mon-Fri, 4 PM - 8 PM",
             },
         )
@@ -276,7 +276,7 @@ class LocalServiceBookingTests(unittest.TestCase):
                 "category": "Tutoring",
                 "description": "Test",
                 "price": 10,
-                "location": "Midtown",
+                "location": "Kakkanad",
             },
         )
         self.assertEqual(bad_svc.status_code, 403)

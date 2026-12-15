@@ -26,13 +26,26 @@ CATEGORIES = [
 ]
 
 LOCATIONS = [
-    "Downtown",
-    "Northside",
-    "West End",
-    "Midtown",
-    "Oakwood",
-    "Harborview",
+    "Kochi",
+    "Kakkanad",
+    "Edappally",
+    "Thiruvananthapuram",
+    "Kozhikode",
+    "Thrissur",
+    "Kottayam",
+    "Alappuzha",
+    "Palakkad",
+    "Kannur",
 ]
+
+LEGACY_LOCATION_MAP = {
+    "Downtown": "Kochi",
+    "Northside": "Edappally",
+    "Midtown": "Kakkanad",
+    "West End": "Thiruvananthapuram",
+    "Oakwood": "Thrissur",
+    "Harborview": "Kozhikode",
+}
 
 VALID_TRANSITIONS: dict[str, dict[str, set[str]]] = {
     "provider": {
@@ -194,29 +207,40 @@ def init_db(db_path: Path | None = None, seed: bool = True) -> None:
         demo_hash = hash_password(DEFAULT_DEMO_PASSWORD)
         conn.execute("UPDATE users SET password_hash = ? WHERE password_hash = ''", (demo_hash,))
 
+        # Migrate any old placeholder locations to Kerala locations
+        for old_loc, new_loc in LEGACY_LOCATION_MAP.items():
+            conn.execute("UPDATE users SET location = ? WHERE location = ?", (new_loc, old_loc))
+            conn.execute("UPDATE services SET location = ? WHERE location = ?", (new_loc, old_loc))
+        conn.execute(
+            "UPDATE bookings SET address = '14 Marine Drive, Kochi' WHERE address = '412 Maple Ave, Downtown'"
+        )
+        conn.execute(
+            "UPDATE bookings SET address = '89 Lulu Junction Rd, Edappally' WHERE address = '89 Pine Rd, Northside'"
+        )
+
 
 def _seed_sample_data(conn: sqlite3.Connection) -> None:
     now = utc_now()
     users = [
         # Customers
-        ("Maya Lin", "maya.lin@example.com", "customer", "555-0101", "Downtown",
+        ("Maya Lin", "maya.lin@example.com", "customer", "98470-01011", "Kochi",
          "Homeowner looking for reliable maintenance and tutoring services.", "", 0, now),
-        ("Arjun Patel", "arjun.patel@example.com", "customer", "555-0102", "Northside",
+        ("Arjun Patel", "arjun.patel@example.com", "customer", "98470-01022", "Edappally",
          "Busy parent and commuter needing quick auto and home repair help.", "", 0, now),
         # Providers
-        ("Elena Vance", "elena.vance@example.com", "provider", "555-0201", "Downtown",
+        ("Elena Vance", "elena.vance@example.com", "provider", "98470-02011", "Kochi",
          "Licensed master electrician specializing in residential diagnostics, panel upgrades, and smart-home wiring.",
          "Master Electrician", 9, now),
-        ("Marcus Cole", "marcus.cole@example.com", "provider", "555-0202", "Northside",
+        ("Marcus Cole", "marcus.cole@example.com", "provider", "98470-02022", "Edappally",
          "Certified residential plumber focused on leak detection, pipe repair, and water heater service.",
          "Licensed Plumber", 11, now),
-        ("Dr. Priya Nair", "priya.nair@example.com", "provider", "555-0203", "Midtown",
-         "STEM educator offering 1-on-1 tutoring in Calculus, Physics, and AP Computer Science.",
+        ("Dr. Priya Nair", "priya.nair@example.com", "provider", "98470-02033", "Kakkanad",
+         "STEM educator offering 1-on-1 tutoring in Calculus, Physics, and Computer Science.",
          "Academic Tutor", 7, now),
-        ("Samir Khan", "samir.khan@example.com", "provider", "555-0204", "West End",
-         "ASE-certified mobile mechanic providing diagnostics, brake service, and battery replacement at your driveway.",
+        ("Samir Khan", "samir.khan@example.com", "provider", "98470-02044", "Thiruvananthapuram",
+         "Certified mobile mechanic providing diagnostics, brake service, and battery replacement at your doorstep.",
          "Auto Mechanic", 8, now),
-        ("Clara Morales", "clara.morales@example.com", "provider", "555-0205", "Oakwood",
+        ("Clara Morales", "clara.morales@example.com", "provider", "98470-02055", "Thrissur",
          "Custom carpenter and handyperson for cabinetry, shelving, door alignment, and appliance installation.",
          "Carpenter & Handyperson", 6, now),
     ]
@@ -235,34 +259,34 @@ def _seed_sample_data(conn: sqlite3.Connection) -> None:
     services = [
         (uid["elena.vance@example.com"], "Home Electrical Troubleshooting & Outlet Repair", "Electrical",
          "Circuit breaker diagnostics, GFCI outlet installation, ceiling fan mounting, and safety inspections.",
-         75.0, "hr", "Downtown", "Mon-Sat, 8 AM - 6 PM", 1, now),
+         75.0, "hr", "Kochi", "Mon-Sat, 8 AM - 6 PM", 1, now),
         (uid["elena.vance@example.com"], "EV Charger & Smart Panel Installation", "Electrical",
          "Level-2 home EV charger installation and load calculation check with full code compliance.",
-         220.0, "visit", "Midtown", "Tue-Sat, 9 AM - 5 PM", 1, now),
+         220.0, "visit", "Kakkanad", "Tue-Sat, 9 AM - 5 PM", 1, now),
         (uid["marcus.cole@example.com"], "Emergency Leak Repair & Drain Clearing", "Plumbing",
          "Fast repair for leaking faucets, burst pipes, clogged sinks, and toilet valve replacements.",
-         80.0, "hr", "Northside", "Daily, 7 AM - 8 PM", 1, now),
+         80.0, "hr", "Edappally", "Daily, 7 AM - 8 PM", 1, now),
         (uid["marcus.cole@example.com"], "Water Heater Tune-Up & Thermostat Fix", "Plumbing",
          "Tank flushing, anode rod inspection, and pilot/thermostat repair for gas and electric heaters.",
-         110.0, "visit", "Oakwood", "Mon-Fri, 8 AM - 5 PM", 1, now),
+         110.0, "visit", "Thrissur", "Mon-Fri, 8 AM - 5 PM", 1, now),
         (uid["priya.nair@example.com"], "High School & College Math / Physics Tutoring", "Tutoring",
          "Personalized 60-minute sessions covering Algebra, Calculus, Mechanics, and exam preparation.",
-         55.0, "session", "Midtown", "Mon-Sat, 3 PM - 8 PM", 1, now),
+         55.0, "session", "Kakkanad", "Mon-Sat, 3 PM - 8 PM", 1, now),
         (uid["priya.nair@example.com"], "Python & Data Structures Coding Mentorship", "Tutoring",
          "Hands-on programming coaching for beginners and CS students, in-person or local library.",
-         65.0, "session", "Downtown", "Tue-Sun, 10 AM - 7 PM", 1, now),
+         65.0, "session", "Kochi", "Tue-Sun, 10 AM - 7 PM", 1, now),
         (uid["samir.khan@example.com"], "Mobile Brake Pad & Rotor Inspection", "Auto Mechanic",
          "On-site brake pad replacement, rotor check, and brake fluid top-up right at your home or office.",
-         95.0, "visit", "West End", "Mon-Sat, 8 AM - 6 PM", 1, now),
+         95.0, "visit", "Thiruvananthapuram", "Mon-Sat, 8 AM - 6 PM", 1, now),
         (uid["samir.khan@example.com"], "Check-Engine Diagnostics & Battery Service", "Auto Mechanic",
          "OBD-II full system scan, alternator testing, and battery replacement without towing.",
-         60.0, "visit", "Northside", "Mon-Sun, 9 AM - 7 PM", 1, now),
+         60.0, "visit", "Edappally", "Mon-Sun, 9 AM - 7 PM", 1, now),
         (uid["clara.morales@example.com"], "Custom Shelving, Doors & Furniture Assembly", "Carpentry",
          "Precision wall-mounted shelving, sticky door adjustments, trim repair, and flat-pack assembly.",
-         65.0, "hr", "Oakwood", "Mon-Fri, 9 AM - 5 PM", 1, now),
+         65.0, "hr", "Thrissur", "Mon-Fri, 9 AM - 5 PM", 1, now),
         (uid["clara.morales@example.com"], "Kitchen & Laundry Appliance Hookup", "Appliance Repair",
          "Washer/dryer leveling, dishwasher hookups, and minor thermostat or belt diagnostics.",
-         70.0, "visit", "Harborview", "Tue-Sat, 9 AM - 6 PM", 1, now),
+         70.0, "visit", "Kozhikode", "Tue-Sat, 9 AM - 6 PM", 1, now),
     ]
     conn.executemany(
         """
@@ -284,16 +308,16 @@ def _seed_sample_data(conn: sqlite3.Connection) -> None:
     s4_id, s4_p = svc_by_title["Check-Engine Diagnostics & Battery Service"]
 
     bookings = [
-        (s1_id, maya, s1_p, "2026-12-10", "10:00", "412 Maple Ave, Downtown",
+        (s1_id, maya, s1_p, "2026-12-10", "10:00", "14 Marine Drive, Kochi",
          "Two bedroom outlets stopped working after tripping the breaker.",
          "completed", "Replaced worn GFCI outlet and verified circuit load.", now, now),
-        (s3_id, maya, s3_p, "2026-12-18", "16:30", "412 Maple Ave, Downtown",
+        (s3_id, maya, s3_p, "2026-12-18", "16:30", "14 Marine Drive, Kochi",
          "AP Calculus limits and derivatives review before finals.",
          "pending", "", now, now),
-        (s2_id, arjun, s2_p, "2026-12-16", "14:00", "89 Pine Rd, Northside",
+        (s2_id, arjun, s2_p, "2026-12-16", "14:00", "89 Lulu Junction Rd, Edappally",
          "Kitchen sink P-trap has a slow drip underneath.",
          "accepted", "Confirmed for 2 PM. Bringing replacement compression washers.", now, now),
-        (s4_id, arjun, s4_p, "2026-12-08", "11:00", "89 Pine Rd, Northside",
+        (s4_id, arjun, s4_p, "2026-12-08", "11:00", "89 Lulu Junction Rd, Edappally",
          "Check-engine light came on yesterday morning.",
          "completed", "Cleared P0455 code and replaced loose gas cap seal.", now, now),
     ]
