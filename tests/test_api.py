@@ -54,7 +54,7 @@ class LocalServiceBookingTests(unittest.TestCase):
                 "name": "Nina Brooks",
                 "email": "nina.brooks@example.com",
                 "role": "customer",
-                "phone": "555-0301",
+                "phone": "+91 98470 33001",
                 "location": "Kozhikode",
                 "bio": "Looking for tutoring.",
             },
@@ -68,7 +68,7 @@ class LocalServiceBookingTests(unittest.TestCase):
                 "name": "Owen Reyes",
                 "email": "owen.reyes@example.com",
                 "role": "provider",
-                "phone": "555-0302",
+                "phone": "+91 98470 33002",
                 "location": "Kozhikode",
                 "specialty": "Solar & Electrical Tech",
                 "experience_years": 5,
@@ -81,10 +81,10 @@ class LocalServiceBookingTests(unittest.TestCase):
         upd = self.client.patch(
             f"/api/users/{cust_id}",
             headers={"X-User-Id": str(cust_id)},
-            json={"phone": "555-9999"},
+            json={"phone": "+91 98470 99999"},
         )
         self.assertEqual(upd.status_code, 200)
-        self.assertEqual(upd.json()["user"]["phone"], "555-9999")
+        self.assertEqual(upd.json()["user"]["phone"], "+91 98470 99999")
 
         # Cross-user edit fails
         forbidden = self.client.patch(

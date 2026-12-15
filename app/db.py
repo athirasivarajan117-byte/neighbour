@@ -217,30 +217,62 @@ def init_db(db_path: Path | None = None, seed: bool = True) -> None:
         conn.execute(
             "UPDATE bookings SET address = '89 Lulu Junction Rd, Edappally' WHERE address = '89 Pine Rd, Northside'"
         )
+        # Migrate any old placeholder prices/phones to Indian INR & +91 mobile numbers
+        conn.execute(
+            """
+            UPDATE users
+            SET phone = REPLACE(phone, '555-', '+91 98470 ')
+            WHERE phone LIKE '555-%'
+            """
+        )
+        conn.execute(
+            """
+            UPDATE users
+            SET phone = REPLACE(phone, '98470-', '+91 98470 ')
+            WHERE phone LIKE '98470-%'
+            """
+        )
+        inr_price_map = {
+            "Home Electrical Troubleshooting & Outlet Repair": 400.0,
+            "EV Charger & Smart Panel Installation": 1800.0,
+            "Emergency Leak Repair & Drain Clearing": 450.0,
+            "Water Heater Tune-Up & Thermostat Fix": 650.0,
+            "High School & College Math / Physics Tutoring": 500.0,
+            "Python & Data Structures Coding Mentorship": 600.0,
+            "Mobile Brake Pad & Rotor Inspection": 550.0,
+            "Check-Engine Diagnostics & Battery Service": 400.0,
+            "Custom Shelving, Doors & Furniture Assembly": 450.0,
+            "Kitchen & Laundry Appliance Hookup": 500.0,
+        }
+        for svc_title, inr_price in inr_price_map.items():
+            conn.execute(
+                "UPDATE services SET price = ? WHERE title = ? AND price < 250",
+                (inr_price, svc_title),
+            )
 
 
 def _seed_sample_data(conn: sqlite3.Connection) -> None:
     now = utc_now()
     users = [
         # Customers
-        ("Maya Lin", "maya.lin@example.com", "customer", "98470-01011", "Kochi",
+        ("Maya Lin", "maya.lin@example.com", "customer", "+91 98470 11011", "Kochi",
          "Homeowner looking for reliable maintenance and tutoring services.", "", 0, now),
-        ("Arjun Patel", "arjun.patel@example.com", "customer", "98470-01022", "Edappally",
+        ("Arjun Patel", "arjun.patel@example.com", "customer", "+91 98470 11022", "Edappally",
          "Busy parent and commuter needing quick auto and home repair help.", "", 0, now),
         # Providers
-        ("Elena Vance", "elena.vance@example.com", "provider", "98470-02011", "Kochi",
+        ("Elena Vance", "elena.vance@example.com", "provider", "+91 98470 22011", "Kochi",
          "Licensed master electrician specializing in residential diagnostics, panel upgrades, and smart-home wiring.",
          "Master Electrician", 9, now),
-        ("Marcus Cole", "marcus.cole@example.com", "provider", "98470-02022", "Edappally",
+        ("Marcus Cole", "marcus.cole@example.com", "provider", "+91 98470 22022", "Edappally",
          "Certified residential plumber focused on leak detection, pipe repair, and water heater service.",
          "Licensed Plumber", 11, now),
-        ("Dr. Priya Nair", "priya.nair@example.com", "provider", "98470-02033", "Kakkanad",
+        ("Dr. Priya Nair", "priya.nair@example.com", "provider", "+91 98470 22033", "Kakkanad",
          "STEM educator offering 1-on-1 tutoring in Calculus, Physics, and Computer Science.",
          "Academic Tutor", 7, now),
-        ("Samir Khan", "samir.khan@example.com", "provider", "98470-02044", "Thiruvananthapuram",
+        ("Samir Khan", "samir.khan@example.com", "provider", "+91 98470 22044", "Thiruvananthapuram",
          "Certified mobile mechanic providing diagnostics, brake service, and battery replacement at your doorstep.",
          "Auto Mechanic", 8, now),
-        ("Clara Morales", "clara.morales@example.com", "provider", "98470-02055", "Thrissur",
+        ("Clara Morales", "clara.morales@example.com", "provider", "+91 98470 22055", "Thrissur",
          "Custom carpenter and handyperson for cabinetry, shelving, door alignment, and appliance installation.",
          "Carpenter & Handyperson", 6, now),
     ]
@@ -259,34 +291,34 @@ def _seed_sample_data(conn: sqlite3.Connection) -> None:
     services = [
         (uid["elena.vance@example.com"], "Home Electrical Troubleshooting & Outlet Repair", "Electrical",
          "Circuit breaker diagnostics, GFCI outlet installation, ceiling fan mounting, and safety inspections.",
-         75.0, "hr", "Kochi", "Mon-Sat, 8 AM - 6 PM", 1, now),
+         400.0, "hr", "Kochi", "Mon-Sat, 8 AM - 6 PM", 1, now),
         (uid["elena.vance@example.com"], "EV Charger & Smart Panel Installation", "Electrical",
          "Level-2 home EV charger installation and load calculation check with full code compliance.",
-         220.0, "visit", "Kakkanad", "Tue-Sat, 9 AM - 5 PM", 1, now),
+         1800.0, "visit", "Kakkanad", "Tue-Sat, 9 AM - 5 PM", 1, now),
         (uid["marcus.cole@example.com"], "Emergency Leak Repair & Drain Clearing", "Plumbing",
          "Fast repair for leaking faucets, burst pipes, clogged sinks, and toilet valve replacements.",
-         80.0, "hr", "Edappally", "Daily, 7 AM - 8 PM", 1, now),
+         450.0, "hr", "Edappally", "Daily, 7 AM - 8 PM", 1, now),
         (uid["marcus.cole@example.com"], "Water Heater Tune-Up & Thermostat Fix", "Plumbing",
          "Tank flushing, anode rod inspection, and pilot/thermostat repair for gas and electric heaters.",
-         110.0, "visit", "Thrissur", "Mon-Fri, 8 AM - 5 PM", 1, now),
+         650.0, "visit", "Thrissur", "Mon-Fri, 8 AM - 5 PM", 1, now),
         (uid["priya.nair@example.com"], "High School & College Math / Physics Tutoring", "Tutoring",
          "Personalized 60-minute sessions covering Algebra, Calculus, Mechanics, and exam preparation.",
-         55.0, "session", "Kakkanad", "Mon-Sat, 3 PM - 8 PM", 1, now),
+         500.0, "session", "Kakkanad", "Mon-Sat, 3 PM - 8 PM", 1, now),
         (uid["priya.nair@example.com"], "Python & Data Structures Coding Mentorship", "Tutoring",
          "Hands-on programming coaching for beginners and CS students, in-person or local library.",
-         65.0, "session", "Kochi", "Tue-Sun, 10 AM - 7 PM", 1, now),
+         600.0, "session", "Kochi", "Tue-Sun, 10 AM - 7 PM", 1, now),
         (uid["samir.khan@example.com"], "Mobile Brake Pad & Rotor Inspection", "Auto Mechanic",
          "On-site brake pad replacement, rotor check, and brake fluid top-up right at your home or office.",
-         95.0, "visit", "Thiruvananthapuram", "Mon-Sat, 8 AM - 6 PM", 1, now),
+         550.0, "visit", "Thiruvananthapuram", "Mon-Sat, 8 AM - 6 PM", 1, now),
         (uid["samir.khan@example.com"], "Check-Engine Diagnostics & Battery Service", "Auto Mechanic",
          "OBD-II full system scan, alternator testing, and battery replacement without towing.",
-         60.0, "visit", "Edappally", "Mon-Sun, 9 AM - 7 PM", 1, now),
+         400.0, "visit", "Edappally", "Mon-Sun, 9 AM - 7 PM", 1, now),
         (uid["clara.morales@example.com"], "Custom Shelving, Doors & Furniture Assembly", "Carpentry",
          "Precision wall-mounted shelving, sticky door adjustments, trim repair, and flat-pack assembly.",
-         65.0, "hr", "Thrissur", "Mon-Fri, 9 AM - 5 PM", 1, now),
+         450.0, "hr", "Thrissur", "Mon-Fri, 9 AM - 5 PM", 1, now),
         (uid["clara.morales@example.com"], "Kitchen & Laundry Appliance Hookup", "Appliance Repair",
          "Washer/dryer leveling, dishwasher hookups, and minor thermostat or belt diagnostics.",
-         70.0, "visit", "Kozhikode", "Tue-Sat, 9 AM - 6 PM", 1, now),
+         500.0, "visit", "Kozhikode", "Tue-Sat, 9 AM - 6 PM", 1, now),
     ]
     conn.executemany(
         """

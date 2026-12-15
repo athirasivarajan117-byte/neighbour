@@ -435,7 +435,7 @@ function renderServicesGrid() {
               <span class="tag tag-cat">${escapeHtml(s.category)}</span>
               <span class="tag">📍 ${escapeHtml(s.location)}</span>
             </div>
-            <div class="price-tag">$${Number(s.price).toFixed(0)}<span class="price-unit">/${escapeHtml(s.price_unit)}</span></div>
+            <div class="price-tag">₹${Number(s.price).toFixed(0)}<span class="price-unit">/${escapeHtml(s.price_unit)}</span></div>
           </div>
           <h3 class="card-title">${escapeHtml(s.title)}</h3>
           <p class="card-desc">${escapeHtml(s.description)}</p>
@@ -488,7 +488,7 @@ async function openServiceDetailModal(serviceId) {
           <span class="tag">📍 ${escapeHtml(s.location)}</span>
           <span class="tag">🕒 ${escapeHtml(s.availability)}</span>
         </div>
-        <div class="price-tag">$${Number(s.price).toFixed(2)} <span class="price-unit">/ ${escapeHtml(s.price_unit)}</span></div>
+        <div class="price-tag">₹${Number(s.price).toFixed(0)} <span class="price-unit">/ ${escapeHtml(s.price_unit)}</span></div>
       </div>
       <p>${escapeHtml(s.description)}</p>
       <div class="note-box" style="margin:14px 0;">
@@ -530,7 +530,7 @@ async function openBookingModal(serviceId) {
     `
       <form id="bookingForm">
         <div class="note-box" style="margin-bottom:14px;">
-          <strong>${escapeHtml(s.provider_name)}</strong> · ${escapeHtml(s.category)} · <strong>$${Number(s.price).toFixed(0)}/${escapeHtml(s.price_unit)}</strong><br/>
+          <strong>${escapeHtml(s.provider_name)}</strong> · ${escapeHtml(s.category)} · <strong>₹${Number(s.price).toFixed(0)}/${escapeHtml(s.price_unit)}</strong><br/>
           <span class="muted">Availability: ${escapeHtml(s.availability)}</span>
         </div>
         <div class="form-grid">
@@ -641,7 +641,7 @@ async function openProviderProfileModal(providerId) {
           <div class="note-box" style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
             <div>
               <strong>${escapeHtml(s.title)}</strong>
-              <div class="muted" style="font-size:0.8rem;">${escapeHtml(s.category)} · ${escapeHtml(s.location)} · $${Number(s.price).toFixed(0)}/${escapeHtml(s.price_unit)}</div>
+              <div class="muted" style="font-size:0.8rem;">${escapeHtml(s.category)} · ${escapeHtml(s.location)} · ₹${Number(s.price).toFixed(0)}/${escapeHtml(s.price_unit)}</div>
             </div>
             <button class="btn btn-primary btn-sm" onclick="openBookingModal(${s.id})">Book</button>
           </div>
@@ -825,7 +825,7 @@ function renderBookingsList() {
               <h3 class="card-title">${escapeHtml(b.service_title)}</h3>
               <div class="meta-row" style="margin-top:6px;">
                 <span>📅 ${escapeHtml(b.scheduled_date)} at ${escapeHtml(b.scheduled_time)}</span>
-                <span>💵 $${Number(b.service_price).toFixed(0)}/${escapeHtml(b.service_price_unit)}</span>
+                <span>₹ ${Number(b.service_price).toFixed(0)}/${escapeHtml(b.service_price_unit)}</span>
                 <span>📍 ${escapeHtml(b.address)}</span>
               </div>
               <div class="meta-row" style="margin-top:4px;">
@@ -1077,8 +1077,8 @@ function openServiceFormModal(serviceId = null) {
         </div>
         <div class="form-grid">
           <div class="form-group">
-            <label for="svcPrice">Rate ($)</label>
-            <input id="svcPrice" class="input" type="number" min="0" step="1" required value="${existing ? Number(existing.price) : 65}" />
+            <label for="svcPrice">Rate (₹)</label>
+            <input id="svcPrice" class="input" type="number" min="0" step="10" required value="${existing ? Number(existing.price) : 450}" />
           </div>
           <div class="form-group">
             <label for="svcUnit">Unit</label>
@@ -1341,8 +1341,8 @@ function openCreateProfileModal(defaultRole = "both") {
           </div>
         </div>
         <div class="form-group">
-          <label for="newPhone">Phone</label>
-          <input id="newPhone" class="input" type="text" placeholder="555-0199" />
+          <label for="newPhone">Mobile No.</label>
+          <input id="newPhone" class="input" type="text" placeholder="+91 98470 12345" />
         </div>
         <div class="form-group">
           <label for="newPassword">Password</label>
