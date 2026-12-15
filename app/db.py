@@ -37,8 +37,8 @@ LOCATIONS = [
 VALID_TRANSITIONS: dict[str, dict[str, set[str]]] = {
     "provider": {
         "pending": {"accepted", "rejected"},
-        "accepted": {"accepted", "in_progress", "completed", "cancelled"},
-        "in_progress": {"in_progress", "completed", "cancelled"},
+        "accepted": {"in_progress", "completed", "cancelled"},
+        "in_progress": {"completed", "cancelled"},
     },
     "customer": {
         "pending": {"cancelled"},
@@ -98,7 +98,7 @@ def init_db(db_path: Path | None = None, seed: bool = True) -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
                 email TEXT UNIQUE NOT NULL,
-                role TEXT NOT NULL CHECK(role IN ('customer', 'provider', 'both')),
+                role TEXT NOT NULL CHECK(role IN ('customer', 'provider')),
                 phone TEXT NOT NULL DEFAULT '',
                 location TEXT NOT NULL DEFAULT '',
                 bio TEXT NOT NULL DEFAULT '',
@@ -155,35 +155,6 @@ def init_db(db_path: Path | None = None, seed: bool = True) -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
         if "password_hash" not in cols:
             conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''")
-
-        # Upgrade CHECK constraint on users.role to allow 'both' if created with old schema
-        tbl_sql_row = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name='users'"
-        ).fetchone()
-        if tbl_sql_row and "'both'" not in (tbl_sql_row["sql"] or ""):
-            conn.execute("PRAGMA foreign_keys = OFF;")
-            conn.executescript(
-                """
-                CREATE TABLE users_new (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    name TEXT NOT NULL,
-                    email TEXT UNIQUE NOT NULL,
-                    role TEXT NOT NULL CHECK(role IN ('customer', 'provider', 'both')),
-                    phone TEXT NOT NULL DEFAULT '',
-                    location TEXT NOT NULL DEFAULT '',
-                    bio TEXT NOT NULL DEFAULT '',
-                    specialty TEXT NOT NULL DEFAULT '',
-                    experience_years INTEGER NOT NULL DEFAULT 0,
-                    password_hash TEXT NOT NULL DEFAULT '',
-                    created_at TEXT NOT NULL
-                );
-                INSERT INTO users_new (id, name, email, role, phone, location, bio, specialty, experience_years, password_hash, created_at)
-                SELECT id, name, email, role, phone, location, bio, specialty, experience_years, password_hash, created_at FROM users;
-                DROP TABLE users;
-                ALTER TABLE users_new RENAME TO users;
-                """
-            )
-            conn.execute("PRAGMA foreign_keys = ON;")
 
         if seed:
             count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]

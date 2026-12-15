@@ -4,7 +4,6 @@ const state = {
   meta: { categories: [], locations: [], valid_transitions: {} },
   users: [],
   currentUser: null,
-  activeMode: "customer",
   pendingBookServiceId: null,
   activeView: "browse",
   filters: {
@@ -13,21 +12,12 @@ const state = {
     q: "",
     sort: "rating",
   },
-  providerFilters: {
-    category: "all",
-    location: "all",
-    q: "",
-  },
   bookingStatusFilter: "all",
   services: [],
   providers: [],
   bookings: [],
   myListings: [],
 };
-
-function canProvide(user = state.currentUser) {
-  return Boolean(user && (user.role === "provider" || user.role === "both"));
-}
 
 // ---------- Helpers ----------
 function escapeHtml(value) {
@@ -152,28 +142,6 @@ function bindStaticEvents() {
     renderCategoryPills();
     loadServices();
   });
-
-  let provSearchTimer = null;
-  document.getElementById("providerSearchInput").addEventListener("input", (e) => {
-    state.providerFilters.q = e.target.value.trim();
-    clearTimeout(provSearchTimer);
-    provSearchTimer = setTimeout(loadProvidersView, 180);
-  });
-  document.getElementById("providerCategoryFilter").addEventListener("change", (e) => {
-    state.providerFilters.category = e.target.value;
-    loadProvidersView();
-  });
-  document.getElementById("providerLocationFilter").addEventListener("change", (e) => {
-    state.providerFilters.location = e.target.value;
-    loadProvidersView();
-  });
-  document.getElementById("clearProviderFiltersBtn").addEventListener("click", () => {
-    state.providerFilters = { category: "all", location: "all", q: "" };
-    document.getElementById("providerSearchInput").value = "";
-    document.getElementById("providerCategoryFilter").value = "all";
-    document.getElementById("providerLocationFilter").value = "all";
-    loadProvidersView();
-  });
 }
 
 async function loadMeta() {
@@ -181,46 +149,23 @@ async function loadMeta() {
   state.meta = data;
   renderCategoryPills();
 
-  const locOptions =
-    `<option value="all">All Locations</option>` +
+  const locSel = document.getElementById("locationFilter");
+  locSel.innerHTML = `<option value="all">All Locations</option>` +
     data.locations.map((loc) => `<option value="${escapeHtml(loc)}">${escapeHtml(loc)}</option>`).join("");
-  document.getElementById("locationFilter").innerHTML = locOptions;
-  document.getElementById("providerLocationFilter").innerHTML = locOptions;
-
-  const catOptions =
-    `<option value="all">All Service Categories</option>` +
-    data.categories.map((cat) => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`).join("");
-  document.getElementById("providerCategoryFilter").innerHTML = catOptions;
 }
 
 async function loadUsers(preferId = null) {
   const data = await api("/api/users");
   state.users = data.users;
-  state.providers = data.users.filter((u) => u.role === "provider" || u.role === "both");
+  state.providers = data.users.filter((u) => u.role === "provider");
 
   const savedId = preferId !== null ? preferId : Number(localStorage.getItem("localcraft_user_id") || 0);
-  const prevId = state.currentUser?.id || null;
   state.currentUser = savedId ? state.users.find((u) => u.id === savedId) || null : null;
 
   if (state.currentUser) {
     localStorage.setItem("localcraft_user_id", String(state.currentUser.id));
-    const savedMode = localStorage.getItem("localcraft_mode");
-    if (prevId !== state.currentUser.id) {
-      state.activeMode = canProvide(state.currentUser)
-        ? savedMode && (savedMode === "customer" || savedMode === "provider") && preferId === null
-          ? savedMode
-          : state.currentUser.role === "provider"
-          ? "provider"
-          : "customer"
-        : "customer";
-    } else if (!canProvide(state.currentUser)) {
-      state.activeMode = "customer";
-    }
-    localStorage.setItem("localcraft_mode", state.activeMode);
   } else {
-    state.activeMode = "customer";
     localStorage.removeItem("localcraft_user_id");
-    localStorage.removeItem("localcraft_mode");
   }
 
   renderProfileSwitcher();
@@ -231,9 +176,7 @@ async function loadUsers(preferId = null) {
 
 async function setActiveUser(user, toastMessage = null) {
   state.currentUser = user;
-  state.activeMode = user.role === "provider" ? "provider" : "customer";
   localStorage.setItem("localcraft_user_id", String(user.id));
-  localStorage.setItem("localcraft_mode", state.activeMode);
   renderProfileSwitcher();
   renderRoleBanner();
   updateNavForRole();
@@ -242,32 +185,11 @@ async function setActiveUser(user, toastMessage = null) {
   if (toastMessage) showToast(toastMessage, "success");
 }
 
-async function switchMode(mode) {
-  if (!state.currentUser) {
-    openLoginModal();
-    return;
-  }
-  if (mode === "provider" && !canProvide(state.currentUser)) {
-    openBecomeProviderModal();
-    return;
-  }
-  state.activeMode = mode;
-  localStorage.setItem("localcraft_mode", mode);
-  state.bookingStatusFilter = "all";
-  renderRoleBanner();
-  updateNavForRole();
-  await loadBookingsCount();
-  await refreshActiveView();
-  showToast(`Switched to ${mode === "provider" ? "Provider" : "Customer"} mode.`, "success");
-}
-
 async function logoutUser() {
   state.currentUser = null;
-  state.activeMode = "customer";
   state.bookings = [];
   state.pendingBookServiceId = null;
   localStorage.removeItem("localcraft_user_id");
-  localStorage.removeItem("localcraft_mode");
   renderProfileSwitcher();
   renderRoleBanner();
   updateNavForRole();
@@ -279,7 +201,7 @@ async function logoutUser() {
 function renderProfileSwitcher() {
   const sel = document.getElementById("profileSwitcher");
   const customers = state.users.filter((u) => u.role === "customer");
-  const providers = state.users.filter((u) => u.role === "provider" || u.role === "both");
+  const providers = state.users.filter((u) => u.role === "provider");
 
   const buildOpts = (list) =>
     list
@@ -307,52 +229,42 @@ function renderRoleBanner() {
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <span class="role-chip customer">Guest</span>
         <strong>Not signed in</strong>
-        <span class="muted">Find providers for any service, or log in to book or offer services.</span>
+        <span class="muted">Browse local services freely, or log in as a customer to submit a booking request.</span>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-sm btn-primary" onclick="openLoginModal()">Login</button>
-        <button class="btn btn-sm btn-secondary" onclick="openCreateProfileModal('both')">Register</button>
+        <button class="btn btn-sm btn-secondary" onclick="openCreateProfileModal('customer')">Register</button>
       </div>
     `;
     return;
   }
-
-  const isProviderMode = state.activeMode === "provider" && canProvide(u);
-  const desc = isProviderMode
-    ? `Provider Mode (${escapeHtml(u.specialty || "Specialist")}): manage your service listings and slot customers who booked you.`
-    : `Customer Mode: find providers for any needed service, book time slots, and leave reviews.`;
-
-  const modeSwitcher = canProvide(u)
-    ? `<div class="mode-toggle" role="group" aria-label="Operating mode">
-         <button type="button" class="mode-btn ${!isProviderMode ? "active" : ""}" onclick="switchMode('customer')">Customer Mode</button>
-         <button type="button" class="mode-btn ${isProviderMode ? "active" : ""}" onclick="switchMode('provider')">Provider Mode</button>
-       </div>`
-    : `<button type="button" class="btn btn-sm btn-secondary" onclick="switchMode('provider')">Switch to Provider Mode</button>`;
+  const desc =
+    u.role === "provider"
+      ? `Acting as Service Provider (${escapeHtml(u.specialty || "Specialist")}). Manage incoming bookings or publish new services.`
+      : `Acting as Customer. Browse local providers, submit booking requests, and rate completed jobs.`;
 
   el.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-      <span class="role-chip ${isProviderMode ? "provider" : "customer"}">${isProviderMode ? "Provider Mode" : "Customer Mode"}</span>
+      <span class="role-chip ${u.role}">${u.role}</span>
       <strong>${escapeHtml(u.name)}</strong>
       <span class="muted">${desc}</span>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      ${modeSwitcher}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
       ${
-        isProviderMode
-          ? `<button class="btn btn-sm btn-primary" onclick="switchView('bookings')">Customer Slots</button>
+        u.role === "provider"
+          ? `<button class="btn btn-sm btn-primary" onclick="switchView('bookings')">Incoming Bookings</button>
              <button class="btn btn-sm btn-secondary" onclick="switchView('listings')">My Listings</button>`
-          : `<button class="btn btn-sm btn-secondary" onclick="switchView('providers')">Find Provider</button>
-             <button class="btn btn-sm btn-secondary" onclick="switchView('bookings')">My Bookings</button>`
+          : `<button class="btn btn-sm btn-secondary" onclick="switchView('bookings')">Track My Bookings</button>`
       }
     </div>
   `;
 }
 
 function updateNavForRole() {
-  const showListings = Boolean(state.currentUser && canProvide(state.currentUser) && state.activeMode === "provider");
+  const isProvider = state.currentUser && state.currentUser.role === "provider";
   const listingsTab = document.getElementById("listingsTab");
-  listingsTab.classList.toggle("hidden", !showListings);
-  if (!showListings && state.activeView === "listings") {
+  listingsTab.classList.toggle("hidden", !isProvider);
+  if (!isProvider && state.activeView === "listings") {
     switchView("browse");
   }
 }
@@ -419,15 +331,15 @@ function renderServicesGrid() {
     return;
   }
 
+  const bookBtnLabel = !state.currentUser
+    ? "Login to Book"
+    : state.currentUser.role === "customer"
+    ? "Request Booking"
+    : "Login as Customer to Book";
+
   grid.innerHTML = state.services
     .map((s) => {
       const ratingLabel = s.review_count > 0 ? `${renderStars(s.avg_rating)} (${s.review_count})` : "No reviews yet";
-      const isOwn = Boolean(state.currentUser && s.provider_id === state.currentUser.id);
-      const bookBtn = !state.currentUser
-        ? `<button class="btn btn-primary btn-sm" onclick="openBookingModal(${s.id})">Login to Book</button>`
-        : isOwn
-        ? `<button class="btn btn-secondary btn-sm" onclick="switchMode('provider');switchView('listings')">Your Listing</button>`
-        : `<button class="btn btn-primary btn-sm" onclick="openBookingModal(${s.id})">Request Booking</button>`;
       return `
         <article class="card service-card">
           <div class="card-top">
@@ -451,7 +363,7 @@ function renderServicesGrid() {
           </div>
           <div class="card-actions">
             <button class="btn btn-secondary btn-sm" onclick="openServiceDetailModal(${s.id})">Details & Reviews</button>
-            ${bookBtn}
+            <button class="btn btn-primary btn-sm" onclick="openBookingModal(${s.id})">${bookBtnLabel}</button>
           </div>
         </article>
       `;
@@ -500,13 +412,9 @@ async function openServiceDetailModal(serviceId) {
       <div>${reviewsHtml}</div>
       <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:8px;">
         <button class="btn btn-secondary" onclick="closeModal()">Close</button>
-        ${
-          state.currentUser && s.provider_id === state.currentUser.id
-            ? `<button class="btn btn-primary" onclick="closeModal();switchMode('provider');switchView('listings')">Manage Your Listing</button>`
-            : `<button class="btn btn-primary" onclick="openBookingModal(${s.id})">${
-                !state.currentUser ? "Login to Book This Service" : "Book This Service"
-              }</button>`
-        }
+        <button class="btn btn-primary" onclick="openBookingModal(${s.id})">${
+          !state.currentUser ? "Login to Book This Service" : "Book This Service"
+        }</button>
       </div>
     `
   );
@@ -516,12 +424,40 @@ async function openBookingModal(serviceId) {
   const s = state.services.find((x) => x.id === serviceId) || (await api(`/api/services/${serviceId}`)).service;
   if (!state.currentUser) {
     state.pendingBookServiceId = serviceId;
-    openLoginModal({ reason: `Log in to request "${s.title}".` });
+    openLoginModal({ reason: `Log in as a customer to request "${s.title}".` });
     return;
   }
 
-  if (s.provider_id === state.currentUser.id) {
-    showToast("This is your own service listing. Choose another provider's service to book.", "error");
+  if (state.currentUser.role !== "customer") {
+    state.pendingBookServiceId = serviceId;
+    const firstCustomer = state.users.find((u) => u.role === "customer");
+    openModal(
+      "Customer Account Required",
+      `
+        <p>You are currently signed in as a <strong>Service Provider</strong> (${escapeHtml(state.currentUser.name)}). Log in or switch to a Customer account to submit a booking request.</p>
+        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px;">
+          <button class="btn btn-secondary" onclick="state.pendingBookServiceId=null;closeModal()">Cancel</button>
+          <button class="btn btn-secondary" id="providerLoginCustomerBtn">Login as Customer</button>
+          ${
+            firstCustomer
+              ? `<button class="btn btn-primary" id="quickSwitchCustomerBtn">Switch to ${escapeHtml(firstCustomer.name)}</button>`
+              : `<button class="btn btn-primary" onclick="openCreateProfileModal('customer')">Register Customer</button>`
+          }
+        </div>
+      `
+    );
+    document.getElementById("providerLoginCustomerBtn").addEventListener("click", () => {
+      openLoginModal({ reason: `Sign in as a customer to book "${s.title}".` });
+    });
+    const btn = document.getElementById("quickSwitchCustomerBtn");
+    if (btn) {
+      btn.addEventListener("click", async () => {
+        const targetId = state.pendingBookServiceId;
+        state.pendingBookServiceId = null;
+        await setActiveUser(firstCustomer, `Switched profile to ${firstCustomer.name} (customer)`);
+        await openBookingModal(targetId);
+      });
+    }
     return;
   }
 
@@ -584,35 +520,24 @@ async function openBookingModal(serviceId) {
 
 // ---------- Providers Directory ----------
 async function loadProvidersView() {
-  const params = new URLSearchParams({ role: "provider" });
-  if (state.providerFilters.category !== "all") params.set("category", state.providerFilters.category);
-  if (state.providerFilters.location !== "all") params.set("location", state.providerFilters.location);
-  if (state.providerFilters.q) params.set("q", state.providerFilters.q);
-
-  const data = await api(`/api/users?${params.toString()}`);
-  state.providers = data.users;
+  await loadUsers(state.currentUser?.id);
   const grid = document.getElementById("providersGrid");
   if (!state.providers.length) {
-    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No providers match your filters. Try clearing your category or location filters.</div>`;
+    grid.innerHTML = `<div class="empty-state">No service providers registered yet.</div>`;
     return;
   }
   grid.innerHTML = state.providers
     .map((p) => {
       const ratingText = p.review_count > 0 ? `${renderStars(p.avg_rating)} (${p.review_count} reviews)` : "New Provider";
-      const isSelf = Boolean(state.currentUser && p.id === state.currentUser.id);
-      const catsHtml = (p.service_categories || [])
-        .map((c) => `<span class="tag tag-cat">${escapeHtml(c)}</span>`)
-        .join("");
       return `
         <article class="card">
           <div class="card-top">
             <div>
-              <h3 class="card-title">${escapeHtml(p.name)} ${isSelf ? `<span class="tag">You</span>` : ""}</h3>
+              <h3 class="card-title">${escapeHtml(p.name)}</h3>
               <div class="muted">${escapeHtml(p.specialty)} · ${p.experience_years} yrs exp</div>
             </div>
             <span class="rating-badge">${ratingText}</span>
           </div>
-          ${catsHtml ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">${catsHtml}</div>` : ""}
           <p class="card-desc">${escapeHtml(p.bio || "Reliable local service specialist.")}</p>
           <div class="meta-row">
             <span>📍 ${escapeHtml(p.location || "Local")}</span>
@@ -620,9 +545,7 @@ async function loadProvidersView() {
             <span>🛠 ${p.active_services_count} active listing${p.active_services_count === 1 ? "" : "s"}</span>
           </div>
           <div class="card-actions">
-            <button class="btn btn-primary btn-sm" onclick="openProviderProfileModal(${p.id})">${
-              isSelf ? "View Your Profile" : "View & Book Services"
-            }</button>
+            <button class="btn btn-secondary btn-sm" onclick="openProviderProfileModal(${p.id})">View Profile & Listings</button>
           </div>
         </article>
       `;
@@ -693,73 +616,39 @@ async function loadBookingsCount() {
     badge.classList.add("hidden");
     return;
   }
-  const asRole = canProvide(state.currentUser) && state.activeMode === "provider" ? "provider" : "customer";
-  const data = await api(`/api/bookings?as_role=${asRole}`);
+  const data = await api("/api/bookings");
   state.bookings = data.bookings;
   const actionCount = state.bookings.filter((b) =>
-    asRole === "provider" ? b.status === "pending" : b.status === "pending" || b.status === "accepted"
+    state.currentUser.role === "provider" ? b.status === "pending" : b.status === "pending" || b.status === "accepted"
   ).length;
   badge.textContent = String(actionCount);
   badge.classList.toggle("hidden", actionCount === 0);
 }
 
 async function loadBookingsView() {
-  const modeSwitchWrap = document.getElementById("bookingsModeSwitch");
-  const slotSummaryWrap = document.getElementById("providerSlotSummary");
   if (!state.currentUser) {
-    modeSwitchWrap.innerHTML = "";
-    slotSummaryWrap.innerHTML = "";
     document.getElementById("bookingsHeading").textContent = "My Bookings";
-    document.getElementById("bookingsSubheading").textContent = "Sign in to view your bookings or manage customer slots.";
+    document.getElementById("bookingsSubheading").textContent = "Sign in to view your bookings or manage service requests.";
     document.getElementById("bookingStatusPills").innerHTML = "";
     document.getElementById("bookingsList").innerHTML = `
       <div class="empty-state">
         <p style="margin-top:0;">You are currently browsing as a guest.</p>
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
           <button class="btn btn-primary" onclick="openLoginModal()">Login</button>
-          <button class="btn btn-secondary" onclick="openCreateProfileModal('both')">Register Account</button>
+          <button class="btn btn-secondary" onclick="openCreateProfileModal('customer')">Register Account</button>
         </div>
       </div>
     `;
     return;
   }
+  const isProvider = state.currentUser.role === "provider";
+  document.getElementById("bookingsHeading").textContent = isProvider ? "Provider Booking Requests" : "My Booking Requests";
+  document.getElementById("bookingsSubheading").textContent = isProvider
+    ? "Accept, reject, and update job statuses for requests from local customers."
+    : "Track request statuses, cancel upcoming bookings, or rate completed jobs.";
 
-  const isProviderMode = canProvide(state.currentUser) && state.activeMode === "provider";
-  modeSwitchWrap.innerHTML = canProvide(state.currentUser)
-    ? `<div class="mode-toggle">
-         <button type="button" class="mode-btn ${!isProviderMode ? "active" : ""}" onclick="switchMode('customer')">Booked by Me (Customer)</button>
-         <button type="button" class="mode-btn ${isProviderMode ? "active" : ""}" onclick="switchMode('provider')">My Customer Slots (Provider)</button>
-       </div>`
-    : "";
-
-  document.getElementById("bookingsHeading").textContent = isProviderMode
-    ? "Customer Bookings & Slot Schedule"
-    : "My Service Bookings";
-  document.getElementById("bookingsSubheading").textContent = isProviderMode
-    ? "Review customer requests, assign or reschedule their time slot, and update job progress."
-    : "Track your booking slots, cancel pending requests, or review completed services.";
-
-  const data = await api(`/api/bookings?as_role=${isProviderMode ? "provider" : "customer"}`);
+  const data = await api("/api/bookings");
   state.bookings = data.bookings;
-
-  if (isProviderMode) {
-    const slotted = state.bookings.filter((b) => b.status === "accepted" || b.status === "in_progress");
-    slotSummaryWrap.innerHTML = slotted.length
-      ? `<div class="slot-summary">
-           <strong>Upcoming Slotted Customers (${slotted.length}):</strong>
-           ${slotted
-             .slice(0, 4)
-             .map(
-               (b) =>
-                 `<span class="tag" style="margin-left:6px;">📅 ${escapeHtml(b.scheduled_date)} ${escapeHtml(b.scheduled_time)} · ${escapeHtml(b.customer_name)}</span>`
-             )
-             .join("")}
-         </div>`
-      : `<div class="slot-summary">No confirmed customer slots yet. Accept a pending request below to slot a customer.</div>`;
-  } else {
-    slotSummaryWrap.innerHTML = "";
-  }
-
   renderBookingStatusPills();
   renderBookingsList();
   await loadBookingsCount();
@@ -804,7 +693,7 @@ function renderBookingsList() {
     return;
   }
 
-  const isProvider = canProvide(state.currentUser) && state.activeMode === "provider";
+  const isProvider = state.currentUser.role === "provider";
 
   list.innerHTML = filtered
     .map((b) => {
@@ -854,23 +743,20 @@ function buildBookingActionButtons(b, isProvider) {
   const transitions = b.allowed_transitions || [];
 
   if (isProvider) {
-    if (b.status === "pending" && transitions.includes("accepted")) {
-      btns.push(`<button class="btn btn-success btn-sm" onclick="openStatusUpdateModal(${b.id}, 'accepted', 'Accept & Slot Customer')">Accept & Slot</button>`);
-    }
-    if (b.status === "accepted" && transitions.includes("accepted")) {
-      btns.push(`<button class="btn btn-secondary btn-sm" onclick="openStatusUpdateModal(${b.id}, 'accepted', 'Reschedule Customer Slot')">Change Slot</button>`);
+    if (transitions.includes("accepted")) {
+      btns.push(`<button class="btn btn-success btn-sm" onclick="openStatusUpdateModal(${b.id}, 'accepted')">Accept</button>`);
     }
     if (transitions.includes("rejected")) {
-      btns.push(`<button class="btn btn-danger btn-sm" onclick="openStatusUpdateModal(${b.id}, 'rejected', 'Reject Booking Request')">Reject</button>`);
+      btns.push(`<button class="btn btn-danger btn-sm" onclick="openStatusUpdateModal(${b.id}, 'rejected')">Reject</button>`);
     }
-    if (transitions.includes("in_progress") && b.status !== "in_progress") {
-      btns.push(`<button class="btn btn-primary btn-sm" onclick="openStatusUpdateModal(${b.id}, 'in_progress', 'Start Job')">Start Job</button>`);
+    if (transitions.includes("in_progress")) {
+      btns.push(`<button class="btn btn-primary btn-sm" onclick="openStatusUpdateModal(${b.id}, 'in_progress')">Start Job</button>`);
     }
     if (transitions.includes("completed")) {
-      btns.push(`<button class="btn btn-success btn-sm" onclick="openStatusUpdateModal(${b.id}, 'completed', 'Mark Completed')">Mark Completed</button>`);
+      btns.push(`<button class="btn btn-success btn-sm" onclick="openStatusUpdateModal(${b.id}, 'completed')">Mark Completed</button>`);
     }
     if (transitions.includes("cancelled")) {
-      btns.push(`<button class="btn btn-secondary btn-sm" onclick="openStatusUpdateModal(${b.id}, 'cancelled', 'Cancel Booking')">Cancel</button>`);
+      btns.push(`<button class="btn btn-secondary btn-sm" onclick="openStatusUpdateModal(${b.id}, 'cancelled')">Cancel</button>`);
     }
   } else {
     if (transitions.includes("cancelled")) {
@@ -883,43 +769,19 @@ function buildBookingActionButtons(b, isProvider) {
   return btns.join("");
 }
 
-function openStatusUpdateModal(bookingId, targetStatus, customTitle = null) {
-  const booking = state.bookings.find((x) => x.id === bookingId);
+function openStatusUpdateModal(bookingId, targetStatus) {
   const label = formatStatus(targetStatus).replace(/\b\w/g, (c) => c.toUpperCase());
-  const showSlotEditor = targetStatus === "accepted" || targetStatus === "in_progress";
-
   openModal(
-    customTitle || `Update Booking #${bookingId} → ${label}`,
+    `Update Booking #${bookingId} → ${label}`,
     `
       <form id="statusUpdateForm">
-        ${
-          booking
-            ? `<div class="note-box" style="margin-bottom:12px;">
-                 <strong>Customer:</strong> ${escapeHtml(booking.customer_name)} · <strong>Service:</strong> ${escapeHtml(booking.service_title)}
-               </div>`
-            : ""
-        }
-        ${
-          showSlotEditor
-            ? `<div class="form-grid">
-                 <div class="form-group">
-                   <label for="slotDateInput">Confirmed Slot Date</label>
-                   <input id="slotDateInput" class="input" type="date" value="${escapeHtml(booking?.scheduled_date || tomorrowISO())}" required />
-                 </div>
-                 <div class="form-group">
-                   <label for="slotTimeInput">Confirmed Slot Time</label>
-                   <input id="slotTimeInput" class="input" type="time" value="${escapeHtml(booking?.scheduled_time || "10:00")}" required />
-                 </div>
-               </div>`
-            : ""
-        }
         <div class="form-group">
           <label for="providerNoteInput">Provider Note (optional)</label>
-          <textarea id="providerNoteInput" class="textarea" rows="3" placeholder="e.g., Confirmed slot for 10:00 AM.">${escapeHtml(booking?.provider_note || "")}</textarea>
+          <textarea id="providerNoteInput" class="textarea" rows="3" placeholder="e.g., Confirmed! Arriving at 10 AM with parts."></textarea>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;">
           <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-          <button type="submit" class="btn btn-primary">${showSlotEditor ? "Save Slot & Confirm" : `Confirm ${escapeHtml(label)}`}</button>
+          <button type="submit" class="btn btn-primary">Confirm ${escapeHtml(label)}</button>
         </div>
       </form>
     `
@@ -928,24 +790,20 @@ function openStatusUpdateModal(bookingId, targetStatus, customTitle = null) {
   document.getElementById("statusUpdateForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const note = document.getElementById("providerNoteInput").value;
-    const slotDate = showSlotEditor ? document.getElementById("slotDateInput").value : null;
-    const slotTime = showSlotEditor ? document.getElementById("slotTimeInput").value : null;
-    await updateBookingStatus(bookingId, targetStatus, note, slotDate, slotTime);
+    await updateBookingStatus(bookingId, targetStatus, note);
     closeModal();
   });
 }
 
-async function updateBookingStatus(bookingId, status, providerNote = null, slotDate = null, slotTime = null) {
+async function updateBookingStatus(bookingId, status, providerNote = null) {
   try {
     const payload = { status };
     if (providerNote !== null) payload.provider_note = providerNote;
-    if (slotDate !== null) payload.scheduled_date = slotDate;
-    if (slotTime !== null) payload.scheduled_time = slotTime;
     await api(`/api/bookings/${bookingId}/status`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
-    showToast(`Booking #${bookingId} updated (${formatStatus(status)}).`, "success");
+    showToast(`Booking #${bookingId} updated to ${formatStatus(status)}.`, "success");
     await loadBookingsView();
   } catch (err) {
     showToast(err.message, "error");
@@ -1008,7 +866,7 @@ function openReviewModal(bookingId, serviceTitle) {
 
 // ---------- Provider Listings View ----------
 async function loadMyListingsView() {
-  if (!state.currentUser || !canProvide(state.currentUser)) return;
+  if (!state.currentUser || state.currentUser.role !== "provider") return;
   const data = await api(`/api/services?provider_id=${state.currentUser.id}&include_inactive=true&sort=newest`);
   state.myListings = data.services;
 
@@ -1170,23 +1028,16 @@ function renderProfileView() {
     `;
     return;
   }
-  const isProvider = canProvide(u);
+  const isProvider = u.role === "provider";
   const locs = state.meta.locations
     .map((l) => `<option value="${escapeHtml(l)}" ${u.location === l ? "selected" : ""}>${escapeHtml(l)}</option>`)
     .join("");
 
   container.innerHTML = `
     <form id="editProfileForm">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <span class="role-chip ${u.role}">${u.role === "both" ? "Customer & Provider" : u.role}</span>
-          <span class="muted">${escapeHtml(u.email)}</span>
-        </div>
-        ${
-          !isProvider
-            ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openBecomeProviderModal()">Enable Provider Mode</button>`
-            : ""
-        }
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+        <span class="role-chip ${u.role}">${u.role}</span>
+        <span class="muted">${escapeHtml(u.email)}</span>
       </div>
       <div class="form-grid">
         <div class="form-group">
@@ -1254,75 +1105,21 @@ function renderProfileView() {
   });
 }
 
-function openBecomeProviderModal() {
-  if (!state.currentUser) return;
-  openModal(
-    "Enable Provider Mode",
-    `
-      <form id="becomeProviderForm">
-        <p class="muted" style="margin-bottom:12px;">Add your trade details so you can publish service listings and slot customers—while still booking other providers whenever you need.</p>
-        <div class="form-grid">
-          <div class="form-group">
-            <label for="bpSpecialty">Trade / Specialty</label>
-            <input id="bpSpecialty" class="input" type="text" required placeholder="e.g., Math Tutor / Electrician" value="${escapeHtml(state.currentUser.specialty || "")}" />
-          </div>
-          <div class="form-group">
-            <label for="bpExp">Years Experience</label>
-            <input id="bpExp" class="input" type="number" min="0" value="${Number(state.currentUser.experience_years || 1)}" />
-          </div>
-        </div>
-        <div class="form-group">
-          <label for="bpBio">Bio</label>
-          <textarea id="bpBio" class="textarea" rows="2">${escapeHtml(state.currentUser.bio || "")}</textarea>
-        </div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
-          <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-          <button type="submit" class="btn btn-primary">Enable Provider Mode</button>
-        </div>
-      </form>
-    `
-  );
-
-  document.getElementById("becomeProviderForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      const res = await api(`/api/users/${state.currentUser.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          role: "both",
-          specialty: document.getElementById("bpSpecialty").value,
-          experience_years: Number(document.getElementById("bpExp").value || 0),
-          bio: document.getElementById("bpBio").value,
-        }),
-      });
-      closeModal();
-      await loadUsers(res.user.id);
-      await switchMode("provider");
-      await switchView("listings");
-      showToast("Provider Mode enabled! You can now add listings and switch modes anytime.", "success");
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  });
-}
-
-function openCreateProfileModal(defaultRole = "both") {
+function openCreateProfileModal(defaultRole = "customer") {
   const locs = state.meta.locations
     .map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`)
     .join("");
-  const showProv = defaultRole === "provider" || defaultRole === "both";
 
   openModal(
-    "Create Profile — Customer, Provider, or Both",
+    "Create Customer or Provider Profile",
     `
       <form id="createProfileForm">
         <div class="form-grid">
           <div class="form-group">
             <label for="newRole">Account Type</label>
             <select id="newRole" class="select">
-              <option value="both" ${defaultRole === "both" ? "selected" : ""}>Both (Customer & Provider)</option>
-              <option value="customer" ${defaultRole === "customer" ? "selected" : ""}>Customer Only</option>
-              <option value="provider" ${defaultRole === "provider" ? "selected" : ""}>Service Provider (can also book)</option>
+              <option value="customer" ${defaultRole === "customer" ? "selected" : ""}>Customer</option>
+              <option value="provider" ${defaultRole === "provider" ? "selected" : ""}>Service Provider</option>
             </select>
           </div>
           <div class="form-group">
@@ -1348,7 +1145,7 @@ function openCreateProfileModal(defaultRole = "both") {
           <label for="newPassword">Password</label>
           <input id="newPassword" class="input" type="password" minlength="4" required placeholder="At least 4 characters" value="demo123" />
         </div>
-        <div id="providerFields" class="${showProv ? "" : "hidden"}">
+        <div id="providerFields" class="${defaultRole === "provider" ? "" : "hidden"}">
           <div class="form-grid">
             <div class="form-group">
               <label for="newSpecialty">Specialty / Trade</label>
@@ -1373,8 +1170,7 @@ function openCreateProfileModal(defaultRole = "both") {
   );
 
   document.getElementById("newRole").addEventListener("change", (e) => {
-    const val = e.target.value;
-    document.getElementById("providerFields").classList.toggle("hidden", val !== "provider" && val !== "both");
+    document.getElementById("providerFields").classList.toggle("hidden", e.target.value !== "provider");
   });
 
   document.getElementById("createProfileForm").addEventListener("submit", async (e) => {
@@ -1389,7 +1185,7 @@ function openCreateProfileModal(defaultRole = "both") {
       location: document.getElementById("newLocation").value,
       bio: document.getElementById("newBio").value,
     };
-    if (role === "provider" || role === "both") {
+    if (role === "provider") {
       payload.specialty = document.getElementById("newSpecialty").value;
       payload.experience_years = Number(document.getElementById("newExp").value || 0);
     }
@@ -1413,8 +1209,10 @@ async function continuePendingBooking() {
   if (!state.pendingBookServiceId) return;
   const serviceId = state.pendingBookServiceId;
   state.pendingBookServiceId = null;
-  if (state.currentUser) {
+  if (state.currentUser && state.currentUser.role === "customer") {
     await openBookingModal(serviceId);
+  } else {
+    showToast("Signed in as provider. Switch to a customer account to book a service.", "default");
   }
 }
 
@@ -1489,8 +1287,6 @@ function openLoginModal(options = {}) {
 }
 
 window.switchView = switchView;
-window.switchMode = switchMode;
-window.openBecomeProviderModal = openBecomeProviderModal;
 window.openServiceDetailModal = openServiceDetailModal;
 window.openBookingModal = openBookingModal;
 window.openProviderProfileModal = openProviderProfileModal;
