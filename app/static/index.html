@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocalCraft — Local Service Booking Platform</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand" data-nav="browse" role="button" tabindex="0">
+        <div class="brand-mark">LC</div>
+        <div>
+          <div class="brand-name">LocalCraft</div>
+          <div class="brand-sub">Local Service Booking</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" id="navTabs">
+        <button class="nav-tab active" data-view="browse">Browse Services</button>
+        <button class="nav-tab" data-view="providers">Providers</button>
+        <button class="nav-tab" data-view="bookings">
+          My Bookings <span class="badge-count hidden" id="pendingBadge">0</span>
+        </button>
+        <button class="nav-tab hidden" data-view="listings" id="listingsTab">My Listings</button>
+        <button class="nav-tab" data-view="profile">My Profile</button>
+      </nav>
+
+      <div class="profile-controls">
+        <div class="profile-select-wrap">
+          <label for="profileSwitcher" class="sr-only">Active Profile</label>
+          <select id="profileSwitcher" class="select-compact"></select>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="newProfileBtn">+ New Profile</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="roleBanner" class="role-banner"></div>
+
+    <!-- VIEW: BROWSE SERVICES -->
+    <section id="view-browse" class="view active">
+      <div class="hero-card">
+        <div class="hero-copy">
+          <h1>Find trusted local pros near you</h1>
+          <p>Browse verified tutors, electricians, plumbers, mechanics, and home specialists. Request a slot and track your booking status in real time.</p>
+        </div>
+        <div class="search-bar">
+          <input type="text" id="searchInput" class="input" placeholder="Search services, trades, or provider names..." />
+          <select id="locationFilter" class="select">
+            <option value="all">All Locations</option>
+          </select>
+          <select id="sortFilter" class="select">
+            <option value="rating">Highest Rated</option>
+            <option value="price_asc">Price: Low to High</option>
+            <option value="price_desc">Price: High to Low</option>
+            <option value="newest">Newest First</option>
+          </select>
+          <button class="btn btn-ghost" id="clearFiltersBtn">Reset</button>
+        </div>
+        <div class="category-pills" id="categoryPills"></div>
+      </div>
+
+      <div class="section-header">
+        <h2 id="servicesHeading">Available Services</h2>
+        <span class="muted" id="servicesCount"></span>
+      </div>
+      <div id="servicesGrid" class="cards-grid"></div>
+    </section>
+
+    <!-- VIEW: PROVIDERS DIRECTORY -->
+    <section id="view-providers" class="view">
+      <div class="section-header">
+        <div>
+          <h2>Local Service Providers</h2>
+          <p class="muted">Inspect provider specialties, experience, verified ratings, and service listings.</p>
+        </div>
+      </div>
+      <div id="providersGrid" class="cards-grid"></div>
+    </section>
+
+    <!-- VIEW: BOOKINGS -->
+    <section id="view-bookings" class="view">
+      <div class="section-header">
+        <div>
+          <h2 id="bookingsHeading">My Bookings</h2>
+          <p class="muted" id="bookingsSubheading"></p>
+        </div>
+      </div>
+      <div class="status-pills" id="bookingStatusPills"></div>
+      <div id="bookingsList" class="stack-list"></div>
+    </section>
+
+    <!-- VIEW: PROVIDER LISTINGS -->
+    <section id="view-listings" class="view">
+      <div class="section-header">
+        <div>
+          <h2>Manage My Service Listings</h2>
+          <p class="muted">Publish new services or pause/update existing listings.</p>
+        </div>
+        <button class="btn btn-primary" id="openCreateServiceBtn">+ Add Service Listing</button>
+      </div>
+      <div id="myListingsGrid" class="cards-grid"></div>
+    </section>
+
+    <!-- VIEW: PROFILE -->
+    <section id="view-profile" class="view">
+      <div class="section-header">
+        <div>
+          <h2>Profile Settings</h2>
+          <p class="muted">Update your contact details and neighborhood information.</p>
+        </div>
+      </div>
+      <div class="card profile-card" id="profileFormContainer"></div>
+    </section>
+  </main>
+
+  <!-- MODAL BACKDROP -->
+  <div id="modalOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modalTitle">Modal</h3>
+        <button class="icon-btn" id="modalCloseBtn" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

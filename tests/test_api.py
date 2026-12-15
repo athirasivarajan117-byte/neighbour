@@ -1,0 +1,292 @@
+"""End-to-end API and SQLite persistence tests for LocalCraft."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from starlette.testclient import TestClient
+
+from app import db
+from app.main import app
+
+
+class LocalServiceBookingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_local_services.db"
+        os.environ["LOCAL_SERVICES_DB"] = str(self.db_path)
+        db.init_db(self.db_path, seed=True)
+        self.client = TestClient(app)
+
+    def tearDown(self) -> None:
+        self.client.close()
+        os.environ.pop("LOCAL_SERVICES_DB", None)
+        self.tmpdir.cleanup()
+
+    def test_seeded_data_and_service_filtering(self) -> None:
+        users_resp = self.client.get("/api/users")
+        self.assertEqual(users_resp.status_code, 200)
+        users = users_resp.json()["users"]
+        self.assertGreaterEqual(len(users), 7)
+
+        # Filter by category
+        plumbing = self.client.get("/api/services?category=Plumbing").json()["services"]
+        self.assertGreaterEqual(len(plumbing), 2)
+        self.assertTrue(all(s["category"] == "Plumbing" for s in plumbing))
+
+        # Filter by location
+        downtown = self.client.get("/api/services?location=Downtown").json()["services"]
+        self.assertGreaterEqual(len(downtown), 2)
+        self.assertTrue(all("Downtown" in s["location"] for s in downtown))
+
+        # Keyword search
+        calc = self.client.get("/api/services?q=Calculus").json()["services"]
+        self.assertEqual(len(calc), 1)
+        self.assertEqual(calc[0]["category"], "Tutoring")
+
+    def test_profile_creation_and_update_permissions(self) -> None:
+        cust = self.client.post(
+            "/api/users",
+            json={
+                "name": "Nina Brooks",
+                "email": "nina.brooks@example.com",
+                "role": "customer",
+                "phone": "555-0301",
+                "location": "Harborview",
+                "bio": "Looking for tutoring.",
+            },
+        )
+        self.assertEqual(cust.status_code, 201)
+        cust_id = cust.json()["user"]["id"]
+
+        prov = self.client.post(
+            "/api/users",
+            json={
+                "name": "Owen Reyes",
+                "email": "owen.reyes@example.com",
+                "role": "provider",
+                "phone": "555-0302",
+                "location": "Harborview",
+                "specialty": "Solar & Electrical Tech",
+                "experience_years": 5,
+            },
+        )
+        self.assertEqual(prov.status_code, 201)
+        prov_id = prov.json()["user"]["id"]
+
+        # Own edit succeeds
+        upd = self.client.patch(
+            f"/api/users/{cust_id}",
+            headers={"X-User-Id": str(cust_id)},
+            json={"phone": "555-9999"},
+        )
+        self.assertEqual(upd.status_code, 200)
+        self.assertEqual(upd.json()["user"]["phone"], "555-9999")
+
+        # Cross-user edit fails
+        forbidden = self.client.patch(
+            f"/api/users/{prov_id}",
+            headers={"X-User-Id": str(cust_id)},
+            json={"phone": "000-0000"},
+        )
+        self.assertEqual(forbidden.status_code, 403)
+
+    def test_full_booking_lifecycle_persistence_and_review(self) -> None:
+        # 1. Create a provider and a customer
+        prov_id = self.client.post(
+            "/api/users",
+            json={
+                "name": "Tessa Park",
+                "email": "tessa.park@example.com",
+                "role": "provider",
+                "location": "Midtown",
+                "specialty": "Spanish Tutor",
+                "experience_years": 4,
+            },
+        ).json()["user"]["id"]
+
+        cust_id = self.client.post(
+            "/api/users",
+            json={
+                "name": "Leo Grant",
+                "email": "leo.grant@example.com",
+                "role": "customer",
+                "location": "Midtown",
+            },
+        ).json()["user"]["id"]
+
+        # 2. Provider creates a service listing
+        svc_resp = self.client.post(
+            "/api/services",
+            headers={"X-User-Id": str(prov_id)},
+            json={
+                "title": "Conversational Spanish Coaching",
+                "category": "Tutoring",
+                "description": "60-minute interactive speaking session.",
+                "price": 50,
+                "price_unit": "session",
+                "location": "Midtown",
+                "availability": "Mon-Fri, 4 PM - 8 PM",
+            },
+        )
+        self.assertEqual(svc_resp.status_code, 201)
+        service_id = svc_resp.json()["service"]["id"]
+
+        # Customer cannot create a service listing
+        bad_svc = self.client.post(
+            "/api/services",
+            headers={"X-User-Id": str(cust_id)},
+            json={
+                "title": "Unauthorized",
+                "category": "Tutoring",
+                "description": "Test",
+                "price": 10,
+                "location": "Midtown",
+            },
+        )
+        self.assertEqual(bad_svc.status_code, 403)
+
+        # 3. Customer submits booking request
+        book_resp = self.client.post(
+            "/api/bookings",
+            headers={"X-User-Id": str(cust_id)},
+            json={
+                "service_id": service_id,
+                "scheduled_date": "2026-12-20",
+                "scheduled_time": "17:00",
+                "address": "200 Oak St, Midtown",
+                "notes": "Preparing for travel in January.",
+            },
+        )
+        self.assertEqual(book_resp.status_code, 201)
+        booking_id = book_resp.json()["booking"]["id"]
+        self.assertEqual(book_resp.json()["booking"]["status"], "pending")
+
+        # Cannot review before completion
+        early_rev = self.client.post(
+            "/api/reviews",
+            headers={"X-User-Id": str(cust_id)},
+            json={"booking_id": booking_id, "rating": 5, "comment": "Too early"},
+        )
+        self.assertEqual(early_rev.status_code, 400)
+
+        # 4. Provider accepts -> starts -> completes booking
+        acc = self.client.patch(
+            f"/api/bookings/{booking_id}/status",
+            headers={"X-User-Id": str(prov_id)},
+            json={"status": "accepted", "provider_note": "See you at 5 PM!"},
+        )
+        self.assertEqual(acc.status_code, 200)
+        self.assertEqual(acc.json()["booking"]["status"], "accepted")
+
+        # Invalid backward transition (accepted -> pending) rejected
+        bad_trans = self.client.patch(
+            f"/api/bookings/{booking_id}/status",
+            headers={"X-User-Id": str(prov_id)},
+            json={"status": "pending"},
+        )
+        self.assertEqual(bad_trans.status_code, 400)
+
+        comp = self.client.patch(
+            f"/api/bookings/{booking_id}/status",
+            headers={"X-User-Id": str(prov_id)},
+            json={"status": "completed", "provider_note": "Great first session!"},
+        )
+        self.assertEqual(comp.status_code, 200)
+        self.assertEqual(comp.json()["booking"]["status"], "completed")
+
+        # 5. Verify persistence across a fresh TestClient instance
+        with TestClient(app) as fresh_client:
+            fetched = fresh_client.get(
+                "/api/bookings",
+                headers={"X-User-Id": str(cust_id)},
+            ).json()["bookings"]
+            match = [b for b in fetched if b["id"] == booking_id]
+            self.assertEqual(len(match), 1)
+            self.assertEqual(match[0]["status"], "completed")
+            self.assertEqual(match[0]["provider_note"], "Great first session!")
+
+        # 6. Customer submits rating & review
+        rev = self.client.post(
+            "/api/reviews",
+            headers={"X-User-Id": str(cust_id)},
+            json={"booking_id": booking_id, "rating": 5, "comment": "Very patient and helpful!"},
+        )
+        self.assertEqual(rev.status_code, 201)
+
+        # Duplicate review rejected
+        dup_rev = self.client.post(
+            "/api/reviews",
+            headers={"X-User-Id": str(cust_id)},
+            json={"booking_id": booking_id, "rating": 4, "comment": "Duplicate"},
+        )
+        self.assertEqual(dup_rev.status_code, 409)
+
+        # Service rating updated
+        svc_detail = self.client.get(f"/api/services/{service_id}").json()["service"]
+        self.assertEqual(svc_detail["review_count"], 1)
+        self.assertEqual(svc_detail["avg_rating"], 5.0)
+
+    def test_provider_reject_and_customer_cancel(self) -> None:
+        services = self.client.get("/api/services").json()["services"]
+        target_svc = services[0]
+        users = self.client.get("/api/users?role=customer").json()["users"]
+        cust_id = users[0]["id"]
+
+        b1 = self.client.post(
+            "/api/bookings",
+            headers={"X-User-Id": str(cust_id)},
+            json={
+                "service_id": target_svc["id"],
+                "scheduled_date": "2026-12-22",
+                "scheduled_time": "09:00",
+                "address": "101 River Rd",
+            },
+        ).json()["booking"]
+
+        rej = self.client.patch(
+            f"/api/bookings/{b1['id']}/status",
+            headers={"X-User-Id": str(target_svc["provider_id"])},
+            json={"status": "rejected", "provider_note": "Fully booked that morning."},
+        )
+        self.assertEqual(rej.status_code, 200)
+        self.assertEqual(rej.json()["booking"]["status"], "rejected")
+
+        b2 = self.client.post(
+            "/api/bookings",
+            headers={"X-User-Id": str(cust_id)},
+            json={
+                "service_id": target_svc["id"],
+                "scheduled_date": "2026-12-23",
+                "scheduled_time": "11:00",
+                "address": "101 River Rd",
+            },
+        ).json()["booking"]
+
+        can = self.client.patch(
+            f"/api/bookings/{b2['id']}/status",
+            headers={"X-User-Id": str(cust_id)},
+            json={"status": "cancelled"},
+        )
+        self.assertEqual(can.status_code, 200)
+        self.assertEqual(can.json()["booking"]["status"], "cancelled")
+
+        # Invalid date format rejected cleanly with 400
+        bad_date = self.client.post(
+            "/api/bookings",
+            headers={"X-User-Id": str(cust_id)},
+            json={
+                "service_id": target_svc["id"],
+                "scheduled_date": "not-a-date",
+                "scheduled_time": "11:00",
+                "address": "101 River Rd",
+            },
+        )
+        self.assertEqual(bad_date.status_code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()
