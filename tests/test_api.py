@@ -226,6 +226,46 @@ class LocalServiceBookingTests(unittest.TestCase):
         ).json()["users"]
         self.assertTrue(any(u["id"] == p2 for u in found_provs))
 
+        # Provider updates arrival & location tracking; customer sees updated location & ETA
+        bad_track = self.client.patch(
+            f"/api/bookings/{bid}/tracking",
+            headers={"X-User-Id": str(p1)},
+            json={"tracking_stage": "on_the_way", "provider_current_location": "Unauthorized", "eta_minutes": 10},
+        )
+        self.assertEqual(bad_track.status_code, 403)
+
+        track = self.client.patch(
+            f"/api/bookings/{bid}/tracking",
+            headers={"X-User-Id": str(p2)},
+            json={
+                "tracking_stage": "on_the_way",
+                "provider_current_location": "Near InfoPark Gate, Kakkanad",
+                "eta_minutes": 12,
+            },
+        )
+        self.assertEqual(track.status_code, 200)
+        self.assertEqual(track.json()["booking"]["tracking_stage"], "on_the_way")
+        self.assertEqual(track.json()["booking"]["eta_minutes"], 12)
+
+        arrived = self.client.patch(
+            f"/api/bookings/{bid}/tracking",
+            headers={"X-User-Id": str(p2)},
+            json={
+                "tracking_stage": "arrived",
+                "provider_current_location": "Arrived at 12 Oak St",
+                "eta_minutes": 5,
+            },
+        )
+        self.assertEqual(arrived.status_code, 200)
+        self.assertEqual(arrived.json()["booking"]["tracking_stage"], "arrived")
+        self.assertEqual(arrived.json()["booking"]["eta_minutes"], 0)
+
+        p1_check = self.client.get(
+            "/api/bookings?as_role=customer",
+            headers={"X-User-Id": str(p1)},
+        ).json()["bookings"]
+        self.assertEqual(p1_check[0]["provider_current_location"], "Arrived at 12 Oak St")
+
     def test_full_booking_lifecycle_persistence_and_review(self) -> None:
         # 1. Create a provider and a customer
         prov_id = self.client.post(

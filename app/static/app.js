@@ -809,6 +809,7 @@ function renderBookingsList() {
   list.innerHTML = filtered
     .map((b) => {
       const actionBtns = buildBookingActionButtons(b, isProvider);
+      const trackingBlock = buildTrackingBlock(b, isProvider);
       const reviewBlock = b.has_review
         ? `<div class="note-box"><strong>Your Rating:</strong> ${renderStars(b.review_rating)} — "${escapeHtml(b.review_comment)}"</div>`
         : "";
@@ -840,6 +841,7 @@ function renderBookingsList() {
               ${actionBtns}
             </div>
           </div>
+          ${trackingBlock}
           ${b.notes ? `<div class="note-box"><strong>Customer Note:</strong> ${escapeHtml(b.notes)}</div>` : ""}
           ${b.provider_note ? `<div class="note-box"><strong>Provider Update:</strong> ${escapeHtml(b.provider_note)}</div>` : ""}
           ${reviewBlock}
@@ -847,6 +849,171 @@ function renderBookingsList() {
       `;
     })
     .join("");
+}
+
+function buildTrackingBlock(b, isProvider) {
+  if (b.status !== "accepted" && b.status !== "in_progress") return "";
+
+  const stages = [
+    { key: "scheduled", label: "1. Scheduled" },
+    { key: "on_the_way", label: "2. On the Way" },
+    { key: "nearby", label: "3. Nearby" },
+    { key: "arrived", label: "4. Arrived" },
+  ];
+  const stageKey = b.tracking_stage || "scheduled";
+  const currentIdx = Math.max(0, stages.findIndex((s) => s.key === stageKey));
+
+  const stepsHtml = stages
+    .map((st, idx) => {
+      const cls = idx < currentIdx ? "done" : idx === currentIdx ? "current" : "";
+      return `<div class="tracker-step ${cls}">${st.label}</div>`;
+    })
+    .join("");
+
+  const etaText =
+    stageKey === "arrived"
+      ? "✅ Provider Arrived"
+      : b.eta_minutes !== null && b.eta_minutes !== undefined
+      ? `⏱ ETA ~${b.eta_minutes} min${b.eta_minutes === 1 ? "" : "s"}`
+      : "Awaiting departure";
+
+  const currentLocText = b.provider_current_location
+    ? escapeHtml(b.provider_current_location)
+    : escapeHtml(b.provider_location || "Base location");
+
+  const updatedLabel = b.tracking_updated_at
+    ? `Updated ${escapeHtml(String(b.tracking_updated_at).replace("T", " ").replace("+00:00", " UTC"))}`
+    : "Not dispatched yet";
+
+  return `
+    <div class="tracker-box">
+      <div class="tracker-head">
+        <strong>🚚 Provider Arrival & Location Tracking</strong>
+        <span class="eta-pill">${etaText}</span>
+      </div>
+      <div class="tracker-steps">${stepsHtml}</div>
+      <div class="meta-row" style="font-size:0.83rem;">
+        <span>📍 <strong>Current Location:</strong> ${currentLocText}</span>
+        <span>🏁 <strong>Destination:</strong> ${escapeHtml(b.address)}</span>
+        <span class="muted">${updatedLabel}</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${
+          isProvider
+            ? `<button class="btn btn-primary btn-sm" onclick="openTrackingModal(${b.id})">Update Location / ETA</button>`
+            : `<button class="btn btn-secondary btn-sm" onclick="openTrackingDetailsModal(${b.id})">View Route & Details</button>
+               <button class="btn btn-ghost btn-sm" onclick="loadBookingsView()">↻ Refresh</button>`
+        }
+      </div>
+    </div>
+  `;
+}
+
+function openTrackingModal(bookingId) {
+  const b = state.bookings.find((x) => x.id === bookingId);
+  if (!b) return;
+  const currentStage = b.tracking_stage || "scheduled";
+  const baseLoc = b.provider_location || state.currentUser?.location || "Kochi";
+
+  openModal(
+    `Update Arrival Location — Booking #${b.id}`,
+    `
+      <form id="trackingForm">
+        <div class="note-box" style="margin-bottom:12px;">
+          <strong>Customer:</strong> ${escapeHtml(b.customer_name)} · <strong>Destination:</strong> ${escapeHtml(b.address)}
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="trackStage">Arrival Stage</label>
+            <select id="trackStage" class="select">
+              <option value="scheduled" ${currentStage === "scheduled" ? "selected" : ""}>Scheduled (Not started)</option>
+              <option value="on_the_way" ${currentStage === "on_the_way" ? "selected" : ""}>On the Way</option>
+              <option value="nearby" ${currentStage === "nearby" ? "selected" : ""}>Nearby / Almost There</option>
+              <option value="arrived" ${currentStage === "arrived" ? "selected" : ""}>Arrived at Customer Location</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="trackEta">ETA (minutes)</label>
+            <input id="trackEta" class="input" type="number" min="0" value="${b.eta_minutes ?? 15}" placeholder="15" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="trackLocation">Current Location / Landmark</label>
+          <input id="trackLocation" class="input" type="text" required value="${escapeHtml(b.provider_current_location || `Departed from ${baseLoc}`)}" placeholder="e.g., Crossing Kaloor Junction, Kochi" />
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
+          <button type="button" class="btn btn-secondary btn-sm" data-preset="on_the_way|15|Departed from ${escapeHtml(baseLoc)}">Departed (15m)</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-preset="nearby|5|Reached main junction near ${escapeHtml(b.address)}">Nearby (5m)</button>
+          <button type="button" class="btn btn-success btn-sm" data-preset="arrived|0|Arrived at ${escapeHtml(b.address)}">Arrived (0m)</button>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Location Update</button>
+        </div>
+      </form>
+    `
+  );
+
+  document.querySelectorAll("#trackingForm [data-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const [st, eta, loc] = btn.dataset.preset.split("|");
+      document.getElementById("trackStage").value = st;
+      document.getElementById("trackEta").value = eta;
+      document.getElementById("trackLocation").value = loc;
+    });
+  });
+
+  document.getElementById("trackingForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api(`/api/bookings/${bookingId}/tracking`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          tracking_stage: document.getElementById("trackStage").value,
+          eta_minutes: document.getElementById("trackEta").value,
+          provider_current_location: document.getElementById("trackLocation").value,
+        }),
+      });
+      closeModal();
+      showToast("Arrival location & ETA updated for customer!", "success");
+      await loadBookingsView();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+}
+
+function openTrackingDetailsModal(bookingId) {
+  const b = state.bookings.find((x) => x.id === bookingId);
+  if (!b) return;
+  const currentLoc = b.provider_current_location || b.provider_location || "Base location";
+  const mapQuery = encodeURIComponent(`${currentLoc}, Kerala, India`);
+  const destQuery = encodeURIComponent(`${b.address}, Kerala, India`);
+
+  openModal(
+    `Provider Tracking — Booking #${b.id}`,
+    `
+      <div class="note-box" style="margin-bottom:12px;">
+        <strong>Provider:</strong> ${escapeHtml(b.provider_name)} (${escapeHtml(b.provider_phone || "N/A")})<br/>
+        <strong>Service:</strong> ${escapeHtml(b.service_title)} · <strong>Slot:</strong> ${escapeHtml(b.scheduled_date)} at ${escapeHtml(b.scheduled_time)}
+      </div>
+      <div class="note-box" style="margin-bottom:12px;">
+        <div><strong>1. Starting Locality:</strong> ${escapeHtml(b.provider_location || "Local")}</div>
+        <div style="margin-top:6px;"><strong>2. Current Checkpoint:</strong> ${escapeHtml(currentLoc)}</div>
+        <div style="margin-top:6px;"><strong>3. Customer Address:</strong> ${escapeHtml(b.address)}</div>
+        <div style="margin-top:6px;"><strong>Status:</strong> ${escapeHtml(formatStatus(b.tracking_stage || "scheduled"))} ${
+          b.eta_minutes !== null && b.eta_minutes !== undefined ? `(ETA ~${b.eta_minutes} mins)` : ""
+        }</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a class="btn btn-secondary btn-sm" href="https://www.openstreetmap.org/search?query=${mapQuery}" target="_blank" rel="noopener">View Checkpoint on Map</a>
+          <a class="btn btn-secondary btn-sm" href="https://www.openstreetmap.org/search?query=${destQuery}" target="_blank" rel="noopener">View Destination on Map</a>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="closeModal()">Close</button>
+      </div>
+    `
+  );
 }
 
 function buildBookingActionButtons(b, isProvider) {
@@ -1496,6 +1663,8 @@ window.openBookingModal = openBookingModal;
 window.openProviderProfileModal = openProviderProfileModal;
 window.openStatusUpdateModal = openStatusUpdateModal;
 window.updateBookingStatus = updateBookingStatus;
+window.openTrackingModal = openTrackingModal;
+window.openTrackingDetailsModal = openTrackingDetailsModal;
 window.openReviewModal = openReviewModal;
 window.openServiceFormModal = openServiceFormModal;
 window.toggleServiceActive = toggleServiceActive;

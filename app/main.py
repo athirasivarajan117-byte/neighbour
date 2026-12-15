@@ -544,6 +544,7 @@ async def list_bookings(request: Request) -> JSONResponse:
                 c.email AS customer_email,
                 p.name AS provider_name,
                 p.phone AS provider_phone,
+                p.location AS provider_location,
                 p.specialty AS provider_specialty,
                 r.id AS review_id,
                 r.rating AS review_rating,
@@ -696,13 +697,25 @@ async def update_booking_status(request: Request) -> JSONResponse:
                     raise HTTPException(status_code=400, detail="Assigned slot time must be in HH:MM format.")
 
             note_val = str(provider_note).strip() if provider_note is not None else booking["provider_note"]
+            next_stage = booking["tracking_stage"]
+            next_eta = booking["eta_minutes"]
+            next_track_at = booking["tracking_updated_at"]
+            if new_status == "completed":
+                next_stage = "completed"
+                next_eta = 0
+                next_track_at = now
+            elif new_status == "in_progress" and next_stage in ("scheduled", "on_the_way", "nearby"):
+                next_stage = "arrived"
+                next_eta = 0
+                next_track_at = now
             conn.execute(
                 """
                 UPDATE bookings
-                SET status = ?, provider_note = ?, scheduled_date = ?, scheduled_time = ?, updated_at = ?
+                SET status = ?, provider_note = ?, scheduled_date = ?, scheduled_time = ?,
+                    tracking_stage = ?, eta_minutes = ?, tracking_updated_at = ?, updated_at = ?
                 WHERE id = ?
                 """,
-                (new_status, note_val, next_date, next_time, now, booking_id),
+                (new_status, note_val, next_date, next_time, next_stage, next_eta, next_track_at, now, booking_id),
             )
         else:
             conn.execute(
@@ -719,7 +732,8 @@ async def update_booking_status(request: Request) -> JSONResponse:
                 s.price AS service_price,
                 s.price_unit AS service_price_unit,
                 c.name AS customer_name,
-                p.name AS provider_name
+                p.name AS provider_name,
+                p.location AS provider_location
             FROM bookings b
             JOIN services s ON s.id = b.service_id
             JOIN users c ON c.id = b.customer_id
@@ -732,6 +746,81 @@ async def update_booking_status(request: Request) -> JSONResponse:
         result["my_role_in_booking"] = acting_role
         result["allowed_transitions"] = sorted(
             db.VALID_TRANSITIONS.get(acting_role, {}).get(result["status"], set())
+        )
+        return JSONResponse({"booking": result})
+
+
+async def update_booking_tracking(request: Request) -> JSONResponse:
+    booking_id = int(request.path_params["booking_id"])
+    data = await read_json(request)
+    stage = str(data.get("tracking_stage", "")).strip().lower()
+    current_loc = str(data.get("provider_current_location", "")).strip()
+    raw_eta = data.get("eta_minutes")
+
+    if stage not in db.TRACKING_STAGES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"tracking_stage must be one of: {', '.join(db.TRACKING_STAGES)}.",
+        )
+
+    eta_minutes: int | None = None
+    if raw_eta is not None and str(raw_eta).strip() != "":
+        try:
+            eta_minutes = int(raw_eta)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="eta_minutes must be an integer.")
+        if eta_minutes < 0:
+            raise HTTPException(status_code=400, detail="eta_minutes cannot be negative.")
+    if stage in ("arrived", "completed"):
+        eta_minutes = 0
+
+    with db.get_conn() as conn:
+        actor = get_actor(request, conn, data)
+        booking = conn.execute("SELECT * FROM bookings WHERE id = ?", (booking_id,)).fetchone()
+        if booking is None:
+            raise HTTPException(status_code=404, detail="Booking not found.")
+        if booking["provider_id"] != actor["id"]:
+            raise HTTPException(status_code=403, detail="Only the assigned provider can update arrival tracking.")
+        if booking["status"] not in ("accepted", "in_progress"):
+            raise HTTPException(
+                status_code=400,
+                detail="Location tracking is available once a booking is accepted or in progress.",
+            )
+
+        now = db.utc_now()
+        loc_val = current_loc or booking["provider_current_location"] or actor["location"]
+        conn.execute(
+            """
+            UPDATE bookings
+            SET tracking_stage = ?, provider_current_location = ?, eta_minutes = ?,
+                tracking_updated_at = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (stage, loc_val, eta_minutes, now, now, booking_id),
+        )
+        updated = conn.execute(
+            """
+            SELECT
+                b.*,
+                s.title AS service_title,
+                s.category AS service_category,
+                s.price AS service_price,
+                s.price_unit AS service_price_unit,
+                c.name AS customer_name,
+                p.name AS provider_name,
+                p.location AS provider_location
+            FROM bookings b
+            JOIN services s ON s.id = b.service_id
+            JOIN users c ON c.id = b.customer_id
+            JOIN users p ON p.id = b.provider_id
+            WHERE b.id = ?
+            """,
+            (booking_id,),
+        ).fetchone()
+        result = dict(updated)
+        result["my_role_in_booking"] = "provider"
+        result["allowed_transitions"] = sorted(
+            db.VALID_TRANSITIONS.get("provider", {}).get(result["status"], set())
         )
         return JSONResponse({"booking": result})
 
@@ -838,6 +927,7 @@ routes = [
     Route("/api/bookings", list_bookings, methods=["GET"]),
     Route("/api/bookings", create_booking, methods=["POST"]),
     Route("/api/bookings/{booking_id:int}/status", update_booking_status, methods=["PATCH"]),
+    Route("/api/bookings/{booking_id:int}/tracking", update_booking_tracking, methods=["PATCH"]),
     Route("/api/reviews", list_reviews, methods=["GET"]),
     Route("/api/reviews", create_review, methods=["POST"]),
     Mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static"),

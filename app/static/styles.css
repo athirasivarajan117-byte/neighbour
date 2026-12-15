@@ -685,6 +685,70 @@ body {
   background: var(--warning-soft);
 }
 
+/* Arrival & Location Tracker */
+.tracker-box {
+  background: #f8faff;
+  border: 1px solid #dbe6fe;
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tracker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.86rem;
+}
+
+.eta-pill {
+  background: var(--success-soft);
+  color: var(--success);
+  font-weight: 700;
+  font-size: 0.78rem;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.tracker-steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+@media (max-width: 560px) {
+  .tracker-steps {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.tracker-step {
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-align: center;
+  padding: 5px 6px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.tracker-step.done {
+  background: var(--primary-soft);
+  border-color: #bfdbfe;
+  color: var(--primary);
+}
+
+.tracker-step.current {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
 /* Empty State */
 .empty-state {
   background: var(--surface);

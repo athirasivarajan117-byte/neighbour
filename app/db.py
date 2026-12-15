@@ -59,6 +59,14 @@ VALID_TRANSITIONS: dict[str, dict[str, set[str]]] = {
     },
 }
 
+TRACKING_STAGES = [
+    "scheduled",
+    "on_the_way",
+    "nearby",
+    "arrived",
+    "completed",
+]
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -147,6 +155,10 @@ def init_db(db_path: Path | None = None, seed: bool = True) -> None:
                 status TEXT NOT NULL DEFAULT 'pending'
                     CHECK(status IN ('pending', 'accepted', 'rejected', 'in_progress', 'completed', 'cancelled')),
                 provider_note TEXT NOT NULL DEFAULT '',
+                tracking_stage TEXT NOT NULL DEFAULT 'scheduled',
+                provider_current_location TEXT NOT NULL DEFAULT '',
+                eta_minutes INTEGER,
+                tracking_updated_at TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
@@ -197,6 +209,17 @@ def init_db(db_path: Path | None = None, seed: bool = True) -> None:
                 """
             )
             conn.execute("PRAGMA foreign_keys = ON;")
+
+        # Ensure older bookings tables gain tracking columns cleanly
+        b_cols = {r["name"] for r in conn.execute("PRAGMA table_info(bookings)").fetchall()}
+        if "tracking_stage" not in b_cols:
+            conn.execute("ALTER TABLE bookings ADD COLUMN tracking_stage TEXT NOT NULL DEFAULT 'scheduled'")
+        if "provider_current_location" not in b_cols:
+            conn.execute("ALTER TABLE bookings ADD COLUMN provider_current_location TEXT NOT NULL DEFAULT ''")
+        if "eta_minutes" not in b_cols:
+            conn.execute("ALTER TABLE bookings ADD COLUMN eta_minutes INTEGER")
+        if "tracking_updated_at" not in b_cols:
+            conn.execute("ALTER TABLE bookings ADD COLUMN tracking_updated_at TEXT NOT NULL DEFAULT ''")
 
         if seed:
             count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
@@ -256,6 +279,26 @@ def init_db(db_path: Path | None = None, seed: bool = True) -> None:
                 "UPDATE services SET price = ? WHERE title = ? AND price < 250",
                 (inr_price, svc_title),
             )
+
+        # Populate sample tracking for accepted seeded booking if missing
+        conn.execute(
+            """
+            UPDATE bookings
+            SET tracking_stage = 'on_the_way',
+                provider_current_location = 'Near Palarivattom Bypass, Kochi',
+                eta_minutes = 15,
+                tracking_updated_at = updated_at
+            WHERE status = 'accepted' AND provider_current_location = ''
+            """
+        )
+        conn.execute(
+            """
+            UPDATE bookings
+            SET tracking_stage = 'completed',
+                eta_minutes = 0
+            WHERE status = 'completed' AND tracking_stage = 'scheduled'
+            """
+        )
 
 
 def _seed_sample_data(conn: sqlite3.Connection) -> None:
