@@ -58,7 +58,7 @@ def get_actor(request: Request, conn: sqlite3.Connection, body: dict[str, Any] |
 def _enrich_user(conn: sqlite3.Connection, user: sqlite3.Row) -> dict[str, Any]:
     d = dict(user)
     d.pop("password_hash", None)
-    if d["role"] == "provider":
+    if d["role"] in ("provider", "both"):
         stats = conn.execute(
             """
             SELECT
@@ -73,15 +73,18 @@ def _enrich_user(conn: sqlite3.Connection, user: sqlite3.Row) -> dict[str, Any]:
             "SELECT COUNT(*) FROM services WHERE provider_id = ? AND is_active = 1",
             (d["id"],),
         ).fetchone()[0]
+        cats = conn.execute(
+            "SELECT DISTINCT category FROM services WHERE provider_id = ? AND is_active = 1",
+            (d["id"],),
+        ).fetchall()
         d["review_count"] = stats["review_count"]
         d["avg_rating"] = stats["avg_rating"] if stats["review_count"] > 0 else None
         d["active_services_count"] = svc_count
-    else:
-        booking_count = conn.execute(
-            "SELECT COUNT(*) FROM bookings WHERE customer_id = ?",
-            (d["id"],),
-        ).fetchone()[0]
-        d["booking_count"] = booking_count
+        d["service_categories"] = [c["category"] for c in cats]
+    d["booking_count"] = conn.execute(
+        "SELECT COUNT(*) FROM bookings WHERE customer_id = ?",
+        (d["id"],),
+    ).fetchone()[0]
     return d
 
 
@@ -108,12 +111,38 @@ async def api_meta(request: Request) -> JSONResponse:
 
 
 async def list_users(request: Request) -> JSONResponse:
-    role = request.query_params.get("role", "").strip().lower()
+    qp = request.query_params
+    role = qp.get("role", "").strip().lower()
+    location = qp.get("location", "").strip()
+    category = qp.get("category", "").strip()
+    q = qp.get("q", "").strip().lower()
+
+    clauses: list[str] = []
+    params: list[Any] = []
+    if role == "provider":
+        clauses.append("u.role IN ('provider', 'both')")
+    elif role == "customer":
+        clauses.append("u.role IN ('customer', 'both')")
+
+    if location and location.lower() != "all":
+        clauses.append("LOWER(u.location) LIKE LOWER(?)")
+        params.append(f"%{location}%")
+    if category and category.lower() != "all":
+        clauses.append(
+            "EXISTS (SELECT 1 FROM services s WHERE s.provider_id = u.id AND s.is_active = 1 AND LOWER(s.category) = LOWER(?))"
+        )
+        params.append(category)
+    if q:
+        clauses.append(
+            "(LOWER(u.name) LIKE ? OR LOWER(u.specialty) LIKE ? OR LOWER(u.bio) LIKE ? OR LOWER(u.location) LIKE ? "
+            "OR EXISTS (SELECT 1 FROM services s WHERE s.provider_id = u.id AND s.is_active = 1 AND (LOWER(s.title) LIKE ? OR LOWER(s.category) LIKE ?)))"
+        )
+        like_q = f"%{q}%"
+        params.extend([like_q] * 6)
+
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with db.get_conn() as conn:
-        if role in ("customer", "provider"):
-            rows = conn.execute("SELECT * FROM users WHERE role = ? ORDER BY id ASC", (role,)).fetchall()
-        else:
-            rows = conn.execute("SELECT * FROM users ORDER BY role DESC, id ASC").fetchall()
+        rows = conn.execute(f"SELECT * FROM users u {where_sql} ORDER BY u.id ASC", params).fetchall()
         users = [_enrich_user(conn, r) for r in rows]
     return JSONResponse({"users": users})
 
@@ -125,7 +154,7 @@ async def get_user(request: Request) -> JSONResponse:
         if row is None:
             raise HTTPException(status_code=404, detail="User not found.")
         profile = _enrich_user(conn, row)
-        if profile["role"] == "provider":
+        if profile["role"] in ("provider", "both"):
             svcs = conn.execute(
                 """
                 SELECT s.*,
@@ -173,13 +202,13 @@ async def create_user(request: Request) -> JSONResponse:
         raise HTTPException(status_code=400, detail="Name is required.")
     if not email or "@" not in email:
         raise HTTPException(status_code=400, detail="A valid email is required.")
-    if role not in ("customer", "provider"):
-        raise HTTPException(status_code=400, detail="Role must be 'customer' or 'provider'.")
+    if role not in ("customer", "provider", "both"):
+        raise HTTPException(status_code=400, detail="Role must be 'customer', 'provider', or 'both'.")
     if len(password) < 4:
         raise HTTPException(status_code=400, detail="Password must be at least 4 characters.")
     if experience_years < 0:
         raise HTTPException(status_code=400, detail="Experience years cannot be negative.")
-    if role == "provider" and not specialty:
+    if role in ("provider", "both") and not specialty:
         specialty = "Local Service Specialist"
 
     now = db.utc_now()
@@ -221,7 +250,7 @@ async def update_user(request: Request) -> JSONResponse:
         if actor["id"] != user_id:
             raise HTTPException(status_code=403, detail="You can only edit your own profile.")
 
-        allowed = {"name", "phone", "location", "bio", "specialty", "experience_years"}
+        allowed = {"name", "phone", "location", "bio", "specialty", "experience_years", "role"}
         updates: dict[str, Any] = {}
         for field in allowed:
             if field in data:
@@ -233,6 +262,11 @@ async def update_user(request: Request) -> JSONResponse:
                     if val < 0:
                         raise HTTPException(status_code=400, detail="experience_years cannot be negative.")
                     updates[field] = val
+                elif field == "role":
+                    role_val = str(data[field]).strip().lower()
+                    if role_val not in ("customer", "provider", "both"):
+                        raise HTTPException(status_code=400, detail="Role must be 'customer', 'provider', or 'both'.")
+                    updates[field] = role_val
                 else:
                     val_str = str(data[field]).strip()
                     if field == "name" and not val_str:
@@ -355,8 +389,8 @@ async def create_service(request: Request) -> JSONResponse:
     data = await read_json(request)
     with db.get_conn() as conn:
         actor = get_actor(request, conn, data)
-        if actor["role"] != "provider":
-            raise HTTPException(status_code=403, detail="Only service providers can create service listings.")
+        if actor["role"] not in ("provider", "both"):
+            raise HTTPException(status_code=403, detail="Enable Provider mode on your profile to create service listings.")
 
         title = str(data.get("title", "")).strip()
         category = str(data.get("category", "")).strip()
@@ -469,16 +503,26 @@ async def delete_service(request: Request) -> JSONResponse:
 async def list_bookings(request: Request) -> JSONResponse:
     qp = request.query_params
     status = qp.get("status", "").strip().lower()
+    as_role = qp.get("as_role", "").strip().lower()
     with db.get_conn() as conn:
         actor = get_actor(request, conn)
         clauses: list[str] = []
         params: list[Any] = []
 
-        if actor["role"] == "customer":
+        if as_role == "customer":
             clauses.append("b.customer_id = ?")
             params.append(actor["id"])
-        else:
+        elif as_role == "provider":
             clauses.append("b.provider_id = ?")
+            params.append(actor["id"])
+        elif actor["role"] == "provider":
+            clauses.append("b.provider_id = ?")
+            params.append(actor["id"])
+        elif actor["role"] == "both":
+            clauses.append("(b.customer_id = ? OR b.provider_id = ?)")
+            params.extend([actor["id"], actor["id"]])
+        else:
+            clauses.append("b.customer_id = ?")
             params.append(actor["id"])
 
         if status and status != "all":
@@ -510,16 +554,18 @@ async def list_bookings(request: Request) -> JSONResponse:
             JOIN users p ON p.id = b.provider_id
             LEFT JOIN reviews r ON r.booking_id = b.id
             {where_sql}
-            ORDER BY b.updated_at DESC, b.id DESC
+            ORDER BY b.scheduled_date ASC, b.scheduled_time ASC, b.id DESC
             """,
             params,
         ).fetchall()
         bookings = []
         for row in rows:
             item = dict(row)
+            booking_role = "provider" if item["provider_id"] == actor["id"] else "customer"
+            item["my_role_in_booking"] = booking_role
             item["has_review"] = item["review_id"] is not None
             item["allowed_transitions"] = sorted(
-                db.VALID_TRANSITIONS.get(actor["role"], {}).get(item["status"], set())
+                db.VALID_TRANSITIONS.get(booking_role, {}).get(item["status"], set())
             )
             bookings.append(item)
     return JSONResponse({"bookings": bookings})
@@ -529,11 +575,6 @@ async def create_booking(request: Request) -> JSONResponse:
     data = await read_json(request)
     with db.get_conn() as conn:
         actor = get_actor(request, conn, data)
-        if actor["role"] != "customer":
-            raise HTTPException(
-                status_code=403,
-                detail="Switch to a customer profile to submit a booking request.",
-            )
 
         try:
             service_id = int(data.get("service_id"))
@@ -610,6 +651,8 @@ async def update_booking_status(request: Request) -> JSONResponse:
     data = await read_json(request)
     new_status = str(data.get("status", "")).strip().lower()
     provider_note = data.get("provider_note")
+    slot_date = data.get("scheduled_date")
+    slot_time = data.get("scheduled_time")
 
     if not new_status:
         raise HTTPException(status_code=400, detail="Target status is required.")
@@ -620,28 +663,46 @@ async def update_booking_status(request: Request) -> JSONResponse:
         if booking is None:
             raise HTTPException(status_code=404, detail="Booking not found.")
 
-        if actor["role"] == "provider":
-            if booking["provider_id"] != actor["id"]:
-                raise HTTPException(status_code=403, detail="You can only manage bookings for your own services.")
-        elif actor["role"] == "customer":
-            if booking["customer_id"] != actor["id"]:
-                raise HTTPException(status_code=403, detail="You can only manage your own booking requests.")
+        if booking["provider_id"] == actor["id"]:
+            acting_role = "provider"
+        elif booking["customer_id"] == actor["id"]:
+            acting_role = "customer"
         else:
-            raise HTTPException(status_code=403, detail="Invalid role.")
+            raise HTTPException(status_code=403, detail="You can only manage your own bookings.")
 
         current_status = booking["status"]
-        allowed = db.VALID_TRANSITIONS.get(actor["role"], {}).get(current_status, set())
+        allowed = db.VALID_TRANSITIONS.get(acting_role, {}).get(current_status, set())
         if new_status not in allowed:
             raise HTTPException(
                 status_code=400,
-                detail=f"Cannot transition booking from '{current_status}' to '{new_status}' as {actor['role']}.",
+                detail=f"Cannot transition booking from '{current_status}' to '{new_status}' as {acting_role}.",
             )
 
         now = db.utc_now()
-        if actor["role"] == "provider" and provider_note is not None:
+        next_date = booking["scheduled_date"]
+        next_time = booking["scheduled_time"]
+        if acting_role == "provider":
+            if slot_date is not None and str(slot_date).strip():
+                next_date = str(slot_date).strip()
+                try:
+                    date.fromisoformat(next_date)
+                except ValueError:
+                    raise HTTPException(status_code=400, detail="Assigned slot date must be in YYYY-MM-DD format.")
+            if slot_time is not None and str(slot_time).strip():
+                next_time = str(slot_time).strip()
+                try:
+                    dt_time.fromisoformat(next_time)
+                except ValueError:
+                    raise HTTPException(status_code=400, detail="Assigned slot time must be in HH:MM format.")
+
+            note_val = str(provider_note).strip() if provider_note is not None else booking["provider_note"]
             conn.execute(
-                "UPDATE bookings SET status = ?, provider_note = ?, updated_at = ? WHERE id = ?",
-                (new_status, str(provider_note).strip(), now, booking_id),
+                """
+                UPDATE bookings
+                SET status = ?, provider_note = ?, scheduled_date = ?, scheduled_time = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (new_status, note_val, next_date, next_time, now, booking_id),
             )
         else:
             conn.execute(
@@ -668,8 +729,9 @@ async def update_booking_status(request: Request) -> JSONResponse:
             (booking_id,),
         ).fetchone()
         result = dict(updated)
+        result["my_role_in_booking"] = acting_role
         result["allowed_transitions"] = sorted(
-            db.VALID_TRANSITIONS.get(actor["role"], {}).get(result["status"], set())
+            db.VALID_TRANSITIONS.get(acting_role, {}).get(result["status"], set())
         )
         return JSONResponse({"booking": result})
 
@@ -707,8 +769,6 @@ async def create_review(request: Request) -> JSONResponse:
     data = await read_json(request)
     with db.get_conn() as conn:
         actor = get_actor(request, conn, data)
-        if actor["role"] != "customer":
-            raise HTTPException(status_code=403, detail="Only customers can submit reviews.")
 
         try:
             booking_id = int(data.get("booking_id"))
